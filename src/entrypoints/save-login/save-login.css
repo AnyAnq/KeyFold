@@ -1,0 +1,26 @@
+:root { background: var(--surface); }
+body { width: 344px; max-width: 100%; margin-inline: auto; }
+.save-login, .save-pending { max-width: 440px; margin: 0 auto; padding: 15px 18px 8px; }
+.save-login header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.save-login header > div { min-width: 0; }
+.save-login h1 { font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; }
+.save-login header small { color: var(--muted); }
+.save-mark { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--selected); color: var(--brand); }
+.save-login fieldset { display: grid; gap: 7px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.save-login label { grid-template-columns: 4em minmax(0, 1fr); align-items: center; }
+.save-login input:not([type="checkbox"]), .save-login textarea, .save-login select {
+  min-height: 32px; height: 32px; padding: 4px 9px; border: 1px solid var(--input-edge); border-radius: 7px;
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 400;
+}
+.save-login textarea { resize: none; }
+.save-login footer { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 13px; }
+.save-login footer button { min-height: 33px; border-radius: 8px; }
+.save-login .block-site { display: block; min-height: 26px; margin: 2px auto 0; padding: 3px 9px; font-size: 12px; color: var(--muted); }
+.save-login .error { margin-top: 6px; }
+.card-account { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-account span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card-account button { flex: none; }
+@media (pointer: coarse) {
+  .site-method .save-login input:not([type="checkbox"]) { min-height: 44px; height: 44px; font-size: 16px; }
+  .site-method .save-login button { min-height: 44px; }
+}

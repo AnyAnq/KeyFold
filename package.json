@@ -1,0 +1,26 @@
+{
+  "name": "keypocket",
+  "version": "0.1.8",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "prepare": "wxt prepare",
+    "dev": "wxt --mv3",
+    "typecheck": "tsc --noEmit",
+    "build:chrome": "wxt build -b chrome --mv3",
+    "build:edge": "wxt build -b edge --mv3"
+  },
+  "dependencies": {
+    "aws4fetch": "1.0.20",
+    "preact": "^10.27.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.3",
+    "wxt": "0.21.5"
+  }
+}

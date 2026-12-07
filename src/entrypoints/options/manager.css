@@ -1,0 +1,45 @@
+.manager-layout { max-width: 920px; margin: clamp(18px, 4vw, 38px) auto; padding: 0 20px 32px; }
+.vault-manager .vault-list { display: grid; grid-template-columns: 1fr minmax(0, 340px); align-items: center; height: auto; gap: 24px; }
+.vault-manager .vault-list > :not(h1, .search-field) { grid-column: 1 / -1; }
+.vault-manager .search-field { position: relative; }
+.vault-manager .all-items { gap: 14px; }
+.vault-manager .library-filters { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
+.vault-manager .type-tabs { width: min(100%, 342px); }
+.vault-manager .type-tabs::before { background: var(--selected); }
+.vault-manager .type-tabs > button { min-height: 32px; }
+.vault-manager .type-tabs > button[aria-pressed="true"] { color: var(--selection-ink); }
+.vault-manager .add-entry { min-height: 38px; padding-inline: 13px; background: var(--brand); color: var(--on-brand); }
+.vault-manager .entries { flex: auto; max-height: min(65dvh, 64rem); border: 1px solid var(--edge); border-radius: var(--panel-radius); background: var(--surface); }
+.vault-manager .entries li { border: 0; border-radius: 0; }
+.vault-manager .entries li + li { margin: 0; border-top: 1px solid var(--edge); }
+.vault-manager .entry-row { padding: 6px 10px; }
+.vault-manager .entry-body { gap: 12px; }
+.vault-manager .entry-body :is(.account-initial, .note-mark) { width: 34px; height: 34px; }
+.bulk-actions, .bulk-select-all, .row-select { display: flex; align-items: center; }
+.bulk-actions { justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.bulk-actions > .cluster { margin-inline-start: auto; }
+.bulk-select-all, .row-select { min-height: 36px; gap: 8px; cursor: pointer; }
+.bulk-select-all { padding-inline: 12px; }
+.row-select { justify-content: center; min-width: 26px; }
+.bulk-select-all input, .row-select input { width: 16px; height: 16px; margin: 0; }
+.vault-manager .entry-row:has(.row-select :checked) { background: var(--selected); }
+.vault-manager .empty { min-height: 174px; }
+.vault-manager > :is(.entry-form, .data-section) { justify-self: center; width: min(100%, 620px); }
+.vault-manager > .entry-form { padding: clamp(16px, 3vw, 28px); border: 1px solid var(--edge); border-radius: var(--panel-radius); background: var(--surface); }
+
+@media (max-width: 600px) {
+  .manager-layout { padding-inline: 16px; }
+  .vault-manager .vault-list { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .vault-manager .section-heading { flex-wrap: wrap; gap: 10px; }
+  .vault-manager .library-filters { display: contents; }
+  .vault-manager .type-tabs { width: 100%; }
+  .vault-manager .add-entry { margin-inline-start: auto; }
+}
+.trash-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--edge); border-radius: var(--panel-radius); background: var(--surface); }
+.trash-list > li { gap: 12px; padding: 10px 14px; }
+.trash-list > li + li { border-top: 1px solid var(--edge); }
+.trash-actions { flex: none; }
+@media (max-width: 540px) {
+  .trash-list > li { align-items: flex-start; flex-direction: column; }
+  .trash-actions { justify-content: flex-start; }
+}
