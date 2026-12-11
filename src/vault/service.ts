@@ -101,11 +101,16 @@ export async function activity() {
 }
 
 export async function site(): Promise<string | null> {
+  const url = await siteUrl();
+  return url ? new URL(url).origin : null;
+}
+
+export async function siteUrl(): Promise<string | null> {
   const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab?.url) return null;
   const url = new URL(tab.url);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
-  return url.origin;
+  return url.href;
 }
 
 export async function list(includeMethods: boolean) {
@@ -243,7 +248,7 @@ export async function updateTrash(fields: Record<string, unknown>): Promise<null
   const method = catalog.methods?.find(row => row.revision === revision && 'tag' in row && row.trash?.some(item => item.id === wanted));
   if (!method || !('tag' in method)) throw new VaultError('回收站条目已变化，请重新打开。');
   const archived = method.trash!.find(item => item.id === wanted)!;
-  if (!purge && method.tag && fields.replaceTag !== true) throw new VaultError('本站已有登录标签，请先确认替换。');
+  if (!purge && method.tag && fields.replaceTag !== true) throw new VaultError('本站已有登录方式，请先确认替换。');
   const next = !purge && method.tag ? archiveMethodTag(method, Date.now()) : method;
   const methods = catalog.methods?.map(row => row === method ? { ...next, revision: crypto.randomUUID(),
     ...(purge ? {} : { tag: archived.tag, favorite: archived.favorite }), trash: next.trash?.filter(item => item !== archived),

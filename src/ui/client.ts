@@ -9,9 +9,9 @@ export async function request<K extends keyof Requests>(
   try {
     response = await browser.runtime.sendMessage({ channel, type, data: args[0] });
   } catch {
-    throw new Error('无法连接 KeyPocket 后台，请重新打开页面。');
+    throw new Error('无法连接 KeyFold 后台，请重新打开页面。');
   }
-  if (!response) throw new Error('KeyPocket 后台暂时无响应。');
+  if (!response) throw new Error('KeyFold 后台暂时无响应。');
   if (!response.ok) throw new Error(response.error);
   return response.data;
 }

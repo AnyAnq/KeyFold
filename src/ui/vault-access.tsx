@@ -4,7 +4,7 @@ import { Icon } from './action-row';
 import type { VaultStatus } from '../messages';
 
 export function Brand() {
-  return <span class="brand"><img class="pocket" src="/pocket.svg" width="32" height="32" alt="" />KeyPocket</span>;
+  return <span class="brand"><img class="pocket" src="/keyfold.svg" width="32" height="32" alt="" /><span>KeyFold</span><small class="brand-cn">钥夹</small></span>;
 }
 
 function ConfirmVaultReset({ vaultId, onCancel, onStatus }: {
@@ -20,7 +20,7 @@ function ConfirmVaultReset({ vaultId, onCancel, onStatus }: {
   }
   return <section class="data-section stack" aria-labelledby="reset-title">
     <h2 id="reset-title">重置此浏览器的密码库？</h2>
-    <p>将删除此浏览器中的 KeyPocket 数据、PIN 和设置。仅保存在本机的密码和笔记将永久丢失。</p>
+    <p>将删除此浏览器中的 KeyFold 数据、PIN 和设置。仅保存在本机的密码和笔记将永久丢失。</p>
     <p class="muted">可使用已有的加密备份或自有存储恢复。</p>
     {error && <p class="error" role="alert">{error}</p>}
     <div class="cluster">
@@ -39,6 +39,7 @@ export function LockedVault({ status, onStatus }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [help, setHelp] = useState(false);
   const usePin = status.pinOnly || status.hasPin && method === 'pin';
   const label = usePin ? 'PIN' : '主密码';
   const focusInput = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
@@ -63,11 +64,7 @@ export function LockedVault({ status, onStatus }: {
   if (status.hasPin === undefined && !status.pinOnly) return <p class="muted" aria-busy="true">正在读取解锁方式…</p>;
   return <form class="lock-screen stack" onSubmit={event => { event.preventDefault(); void unlock(); }}>
     <header class="lock-heading"><span class="vault-lock" aria-hidden="true"><Icon name="lock" /></span>
-      <h1>您的密码库已锁定</h1></header>
-    {status.hasPin && !status.pinOnly && <div class="tabs unlock-method" role="group" aria-label="解锁方式">
-      <button type="button" class="quiet" aria-pressed={!!usePin} disabled={busy} onClick={() => choose('pin')}>PIN</button>
-      <button type="button" class="quiet" aria-pressed={!usePin} disabled={busy} onClick={() => choose('master')}>主密码</button>
-    </div>}
+      <h1>解锁密码库</h1></header>
     <div class="form-field"><label htmlFor="unlock-secret">{label}</label><div class="unlock-input">
       <input key={label} ref={focusInput} id="unlock-secret" type={visible ? 'text' : 'password'} required
         autoComplete={usePin ? 'off' : 'current-password'} inputMode={usePin ? 'numeric' : undefined}
@@ -79,6 +76,10 @@ export function LockedVault({ status, onStatus }: {
     </div></div>
     {error && <p class="error" role="alert">{error}</p>}
     <button type="submit" class="primary" disabled={busy}>{busy ? '正在处理…' : '解锁'}</button>
-    <button type="button" class="quiet danger" disabled={busy || !status.vaultId} onClick={() => { setValue(''); setConfirmReset(true); }}>重置密码库</button>
+    <div class="unlock-links">
+      {status.hasPin && !status.pinOnly && <button type="button" class="quiet" disabled={busy} onClick={() => choose(usePin ? 'master' : 'pin')}>使用{usePin ? '主密码' : 'PIN'}</button>}
+      <button type="button" class="quiet" aria-expanded={help} disabled={busy} onClick={() => setHelp(!help)}>解锁遇到问题？</button>
+    </div>
+    {help && <button type="button" class="quiet danger" disabled={busy || !status.vaultId} onClick={() => { setValue(''); setConfirmReset(true); }}>重置密码库</button>}
   </form>;
 }

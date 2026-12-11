@@ -128,7 +128,7 @@ async function verifyRemoteObject(remote: RemoteObject, password: unknown) {
 async function prepareRestore(config: CloudConfig, password: unknown) {
   await ensurePermission(config);
   const data = await transport(config).read();
-  if (!data) throw new VaultError('所选位置没有已同步的 KeyPocket 密码库。');
+  if (!data) throw new VaultError('所选位置没有已同步的 KeyFold 密码库。');
   const { key, remote } = await verifyRemoteObject(data, password);
   const target = targetUrl(config);
   const token = await digest(JSON.stringify([config, data.etag, remote.proof]));

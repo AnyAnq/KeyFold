@@ -3,7 +3,7 @@ import type { TrashItem } from '../../messages';
 import { errorMessage, request } from '../client';
 import { Icon } from '../action-row';
 
-const kinds = { login: '密码', note: '安全笔记', method: '登录标签' };
+const kinds = { login: '密码', note: '安全笔记', method: '登录方式' };
 
 export function Trash() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -59,8 +59,8 @@ export function Trash() {
     </ul>}
     <dialog class="entry-delete-dialog" ref={dialog} aria-labelledby="trash-confirm-heading"
       onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => setPending(undefined)}>
-      <h2 id="trash-confirm-heading">{pending?.action === 'restore' ? '替换现有登录标签？' : '永久删除条目？'}</h2>
-      {pending && <p>{pending.action === 'restore' ? `恢复「${pending.row.title}」后，现有标签将移入回收站。`
+      <h2 id="trash-confirm-heading">{pending?.action === 'restore' ? '替换现有登录方式？' : '永久删除条目？'}</h2>
+      {pending && <p>{pending.action === 'restore' ? `恢复「${pending.row.title}」后，现有登录方式将移入回收站。`
         : `「${pending.row.title}」将从密码库永久删除，无法撤销。`}</p>}
       <div class="cluster">
         <button type="button" class="quiet" autofocus disabled={busy} onClick={() => dialog.current?.close()}>取消</button>

@@ -1,81 +1,97 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { browser } from 'wxt/browser';
 import type { VaultStatus } from '../../messages';
-import { useVaultStatus } from '../../ui/client';
-import { Brand, LockedVault } from '../../ui/vault-access';
-import { AccessHome } from '../../ui/access-home';
-import { Backup, PasswordExport, Restore } from '../../ui/data-panel';
+import { errorMessage, request, useVaultStatus } from '../../ui/client';
+import { Brand } from '../../ui/vault-access';
 import { Entries } from '../../ui/entries/entries';
 import { Trash } from '../../ui/entries/trash';
-import { PasswordImport } from '../../ui/password-import';
-import { CloudPanel } from '../../ui/cloud-panel';
-import { SecurityPanel } from '../../ui/security-panel';
 import { Icon } from '../../ui/action-row';
+import { Access, isTool, WorkspacePanel, type WorkspaceRoute } from '../../ui/workspace';
+import { httpsOrigin } from '../../vault/model';
 import '../../ui/styles.css';
 import '../../ui/entries/entries.css';
 import './manager.css';
 
+const filters = [
+  { id: 'manage', label: '全部条目', icon: 'vault' },
+  { id: 'login', label: '密码', icon: 'pin' },
+  { id: 'note', label: '安全笔记', icon: 'note' },
+  { id: 'method', label: '登录方式', icon: 'globe' },
+  { id: 'favorite', label: '收藏', icon: 'star' },
+] as const;
+const destinations = [
+  ...filters, { id: 'trash', label: '回收站', icon: 'trash' },
+  { id: 'tools', label: '工具', icon: 'tools' }, { id: 'settings', label: '设置', icon: 'settings' },
+] as const;
+type Page = typeof destinations[number]['id'] | WorkspaceRoute;
+const sections: readonly WorkspaceRoute[] = ['tools','settings','cloud','security','reminders','generator','import','export','restore'];
+function current(): Page {
+  const hash = location.hash.slice(1);
+  if (hash === 'data') return 'tools';
+  return [...destinations.map(item => item.id), ...sections].find(id => id === hash) || 'manage';
+}
+function navigate(page: Page) { location.hash = page; }
 function Options() {
   const { status, setStatus, error, refresh } = useVaultStatus();
+  const [view, setView] = useState(current);
   const [notice, setNotice] = useState('');
-  function section() { return ['#manage', '#trash', '#cloud', '#security'].includes(location.hash) ? location.hash.slice(1) : 'data'; }
-  const [view, setView] = useState(section);
-  const manager = view === 'manage' || view === 'trash';
+  const newLoginUrls = new URLSearchParams(location.search).getAll('newLogin').filter(url => httpsOrigin(url) === url).join('\n');
+  const list = filters.find(item => item.id === view);
+  const selection = list?.id || (view === 'trash' ? 'trash' : isTool(view) ? 'tools' : 'settings');
+  const panelRoute = sections.find(id => id === view);
+  const unlocked = status?.state === 'open';
   const empty = status?.state === 'new';
-  const showSettings = empty || status?.state === 'open';
+  const recovery = empty && (view === 'cloud' || view === 'restore' || (location.hash === '#data' && view === 'tools'));
   useEffect(() => {
-    function navigate() { setView(section()); setNotice(''); }
-    window.addEventListener('hashchange', navigate);
-    return () => window.removeEventListener('hashchange', navigate);
+    function update() { setView(current()); setNotice(''); }
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
   }, []);
-  useEffect(() => { document.title = (view === 'trash' ? '回收站' : manager ? '密码库管理' : '设置') + ' · KeyPocket'; }, [view, manager]);
+  useEffect(() => {
+    document.title = (destinations.find(item => item.id === selection)?.label || '密码库') + ' · 钥夹 · KeyFold';
+  }, [selection]);
 
   function vaultChanged(message: string, restored?: VaultStatus) {
     setNotice(message);
     if (restored) setStatus(restored);
     else refresh();
   }
-
-  return <>
-    <header class="topbar"><Brand />{manager
-      ? <div class="cluster">{view === 'trash'
-        ? <a class="quiet" href="#manage"><Icon name="back" />返回密码库管理</a>
-        : <><a class="quiet" href="#trash"><Icon name="trash" />回收站</a><a class="quiet" href="#data"><Icon name="back" />返回数据管理</a></>}
-      </div>
-      : <a class="quiet" href={browser.runtime.getURL('/popup.html')}><Icon name="vault" />打开密码库</a>}</header>
-    <div class={manager ? 'manager-layout' : 'settings-layout'}>
-      {!manager && <aside class="settings-sidebar"><h2>设置</h2><nav aria-label="设置导航">
-        <a href="#data" aria-current={view === 'data' ? 'page' : undefined}><Icon name="folder" />数据管理</a>
-        <a href="#cloud" aria-current={view === 'cloud' ? 'page' : undefined}><Icon name="cloud" />云同步</a>
-        <a href="#security" aria-current={view === 'security' ? 'page' : undefined}><Icon name="shield" />安全</a>
-      </nav>
+  async function lock() {
+    setNotice('');
+    setStatus({ state: 'locked', pinOnly: status?.state === 'open' && status.pinOnly });
+    try { await request('lock'); }
+    catch (failure) { setNotice(errorMessage(failure)); }
+    finally { refresh(); }
+  }
+  const controls = unlocked || recovery;
+  return <div class={'workspace-shell' + (controls ? '' : ' workspace-auth')}>
+    <header class="topbar"><Brand />
+      {unlocked && <button type="button" class="quiet lock-action" onClick={() => void lock()}><Icon name="lock" />立即锁定</button>}
+    </header>
+    <div class="workspace-layout">
+      {controls && <aside class="workspace-sidebar">
+        <nav aria-label="密码库导航">{destinations.map(item =>
+          <a key={item.id} href={'#' + item.id} aria-current={selection === item.id ? 'page' : undefined}><Icon name={item.icon} />{item.label}</a>
+        )}</nav>
+        <label class="workspace-picker">导航<select aria-label="导航" value={selection} onChange={event => navigate(event.currentTarget.value as Page)}>
+          {destinations.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       </aside>}
-    <main class={manager ? 'vault-manager stack' : 'data-page stack'}>
-      {view === 'data' && showSettings && <div class="section-heading">
-        <h1>数据管理</h1>
-        <a class="quiet" href="#manage"><Icon name="vault" />密码库管理</a>
-      </div>}
-      {error && <p class="error" role="alert">{error}</p>}
-      {notice && <p class="success" role="status">{notice}</p>}
-      {!status && !error && <p class="muted" role="status">正在打开密码库…</p>}
-      {(status?.state === 'locked' || empty && manager) && <div class="data-section">{status.state === 'locked'
-        ? <LockedVault status={status} onStatus={setStatus} />
-        : <AccessHome onOpen={setStatus} onVaultChanged={vaultChanged} />}</div>}
-      {manager && status?.state === 'open' && (view === 'trash' ? <Trash key={status.vaultId} />
-        : <Entries key={status.vaultId} active managerVaultId={status.vaultId} />)}
-      {view === 'data' && status?.state === 'open' && <>
-        <section class="data-section stack"><h2>加密备份</h2><Backup pinOnly={status.pinOnly} /></section>
-        <PasswordExport withTrigger />
-        <PasswordImport />
-      </>}
-      {showSettings && view === 'data' && <Restore onVaultChanged={vaultChanged} />}
-      {showSettings && view === 'cloud' && <CloudPanel empty={empty} onVaultChanged={vaultChanged}
-        onSetPassword={status.state === 'open' && status.pinOnly ? () => { location.hash = 'security'; } : undefined} />}
-      {view === 'security' && status?.state === 'open' && <SecurityPanel pinOnly={!!status.pinOnly} lockPolicy={status.lockPolicy} onStatus={setStatus} onVaultChanged={vaultChanged} />}
-      {view === 'security' && empty && <p>先从工具栏打开密码库，即可管理解锁方式。</p>}
-    </main></div>
-  </>;
+      <main class={unlocked && list ? 'workspace-main workspace-records' : 'workspace-main workspace-content'}>
+        {error && <p class="error" role="alert">{error}</p>}
+        {notice && <p class="success" role="status">{notice}</p>}
+        {!status && !error && <p class="muted" role="status">正在打开密码库…</p>}
+        {status && (!controls
+          ? <div class="workspace-access"><Access status={status} onStatus={setStatus} onVaultChanged={vaultChanged} /></div>
+          : list && status.state === 'open'
+            ? <Entries key={status.vaultId} surface="manager" active filter={list.id === 'manage' ? 'all' : list.id}
+                managerVaultId={status.vaultId} newLoginUrls={newLoginUrls} onShowAll={() => navigate('manage')} />
+            : view === 'trash' && status.state === 'open'
+              ? <Trash key={status.vaultId} />
+              : panelRoute && <WorkspacePanel key={status.state === 'open' ? status.vaultId : 'empty'}
+                  view={recovery && view === 'tools' ? 'restore' : panelRoute} status={status}
+                  onStatus={setStatus} onVaultChanged={vaultChanged} navigate={navigate} />)}
+      </main>
+    </div>
+  </div>;
 }
-
 render(<Options />, document.getElementById('app')!);

@@ -3,11 +3,10 @@ import type { VaultStatus } from '../messages';
 import { readCloudConfig, type CloudConfig } from '../sync/transport';
 import type { CloudPreview, CloudResult, CloudStatus } from '../sync/service';
 import type { SyncChoices } from '../sync/merge';
-import type { MethodRecord } from '../vault/model';
 import { errorMessage, request } from './client';
 import { ActionRow } from './action-row';
 import { WebDavPanel } from './webdav-panel';
-import { EntryConflict } from './entry-conflict';
+import { ConflictMerge } from './entry-conflict';
 
 export function CloudPanel({ empty, onVaultChanged, onSetPassword }: {
   empty: boolean; onVaultChanged: (message: string, restored?: VaultStatus) => void; onSetPassword?: () => void;
@@ -16,17 +15,10 @@ export function CloudPanel({ empty, onVaultChanged, onSetPassword }: {
   const [mode, setMode] = useState<'webdav' | 's3'>();
   const [draft, setDraft] = useState<{ config: CloudConfig; password?: string }>();
   const [preview, setPreview] = useState<CloudPreview>();
-  const [choices, setChoices] = useState<SyncChoices>({});
   const [disconnect, setDisconnect] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const conflicts = preview && !preview.rekey ? [...preview.conflicts, ...(preview.methodConflicts ?? [])] : [];
-
-  function chooseAll(side: SyncChoices[string]) {
-    setChoices(Object.fromEntries(conflicts.map(({ id }) => [id, side] as const)));
-  }
-
   async function refresh() {
     try { setConnection(empty ? null : await request('cloud-status')); }
     catch (failure) { setError(errorMessage(failure)); }
@@ -50,9 +42,9 @@ export function CloudPanel({ empty, onVaultChanged, onSetPassword }: {
     finally { setBusy(false); }
   }
 
-  function clearDraft() { setDraft(undefined); setPreview(undefined); setChoices({}); }
+  function clearDraft() { setDraft(undefined); setPreview(undefined); }
 
-  async function apply(token?: string) {
+  async function apply(token?: string, choices: SyncChoices = {}) {
     setBusy(true);
     setNotice('');
     setError('');
@@ -61,7 +53,6 @@ export function CloudPanel({ empty, onVaultChanged, onSetPassword }: {
         ? await request('cloud-confirm', { ...draft, token, choices })
         : await request('cloud-sync', { token, choices });
       if (result.outcome === 'preview') {
-        setChoices({});
         setPreview(result.preview);
         return;
       }
@@ -102,6 +93,10 @@ export function CloudPanel({ empty, onVaultChanged, onSetPassword }: {
     <p class="muted">设置主密码后，即可使用 S3 同步。</p>
     <button class="button" type="button" onClick={onSetPassword}>前往安全设置</button>
   </section>;
+  if (preview && !preview.rekey && (preview.conflicts.length || preview.methodConflicts?.length)) {
+    return <ConflictMerge key={preview.token} preview={preview} busy={busy} onCancel={clearDraft}
+      onConfirm={choices => void apply(preview.token, choices)} />;
+  }
   return <section id="cloud" class="data-section stack cloud" aria-labelledby="cloud-heading">
     <header class="view-heading">
       <h2 id="cloud-heading">云同步</h2>
@@ -112,30 +107,11 @@ export function CloudPanel({ empty, onVaultChanged, onSetPassword }: {
     {preview ? <>
       <strong>{preview.mode === 'restore' ? '已验证云端密码库' : preview.mode === 'connect' ? '首次同步预览' : '处理同步冲突'}</strong>
       <p class="small muted">{preview.target}</p>
-      {conflicts.length ? <>
-        <p>请为每项冲突选择要保留的版本，再确认同步。</p>
-        <div class="cluster" role="group" aria-label="批量选择冲突版本">
-          <button type="button" class="button" disabled={busy} onClick={() => chooseAll('local')}>全部使用本地</button>
-          <button type="button" class="button" disabled={busy} onClick={() => chooseAll('remote')}>全部使用云端</button>
-        </div>
-      </> : <p>将接收 {preview.incoming} 项，发送 {preview.outgoing} 项。</p>}
+      <p>将接收 {preview.incoming} 项，发送 {preview.outgoing} 项。</p>
       {preview.rekey && <p>本机将采用云端主密码并重新锁定。</p>}
-      {!preview.rekey && preview.conflicts.map(conflict => <EntryConflict key={conflict.id} conflict={conflict} choice={choices[conflict.id]} disabled={busy}
-        choose={side => setChoices({ ...choices, [conflict.id]: side })} />)}
-      {!preview.rekey && preview.methodConflicts?.map(({ id, local, remote }) => <fieldset key={id} class="stack" disabled={busy}>
-        <legend>{'origin' in local ? local.origin : '网站登录方式提醒'}</legend>
-        {(['local', 'remote'] as const).map(side => {
-          const version: MethodRecord = side === 'local' ? local : remote;
-          const value = 'enabled' in version ? (version.enabled ? '开启' : '关闭')
-            : [version.tag ? [version.tag.method, version.tag.remark, version.favorite && '已收藏'].filter(Boolean).join(' · ') : '已移除',
-              version.trash?.length && `回收站 ${version.trash.length} 项`].filter(Boolean).join(' · ');
-          return <label class="check" key={side}><input type="radio" name={id} checked={choices[id] === side}
-            onChange={() => setChoices({ ...choices, [id]: side })} />{side === 'local' ? '本机' : '云端'} · {value}</label>;
-        })}
-      </fieldset>)}
       <div class="cluster">
-        <button type="button" class="primary" disabled={busy || conflicts.some(row => !choices[row.id])} onClick={() => void apply(preview.token)}>
-          {busy ? '正在处理…' : preview.mode === 'restore' ? '确认从云端恢复' : preview.rekey ? '采用云端主密码' : conflicts.length ? '采用所选版本并同步' : '确认首次同步'}
+        <button type="button" class="primary" disabled={busy} onClick={() => void apply(preview.token)}>
+          {busy ? '正在处理…' : preview.mode === 'restore' ? '确认从云端恢复' : preview.rekey ? '采用云端主密码' : '确认首次同步'}
         </button>
         <button type="button" class="quiet" disabled={busy} onClick={clearDraft}>取消</button>
       </div>

@@ -2,7 +2,7 @@ import type { Entry, EntryInput, EntrySummary, LoginTag } from './vault/model';
 import type { MethodState } from './vault/site-methods';
 import type { SyncChoices } from './sync/merge';
 import type { ImportPreview } from './import-passwords';
-import type { GeneratedDraft, SubmissionDraft } from './fill/protocol';
+import type { ChooserMode, GeneratedDraft, SubmissionDraft } from './fill/protocol';
 import type { CloudConfig } from './sync/transport';
 import type { CloudPreview, CloudResult, CloudStatus } from './sync/service';
 
@@ -51,6 +51,7 @@ export interface Requests {
   'set-lock-policy': LockPolicy;
   lock: undefined;
   activity: undefined;
+  'site-url': undefined;
   site: undefined;
   list: undefined;
   read: { id: string };
@@ -72,6 +73,8 @@ export interface Requests {
   'fill-current': { id: string };
   'auto-fill-enabled': undefined;
   'set-auto-fill': { enabled: boolean };
+  'chooser-mode': undefined;
+  'set-chooser-mode': { mode: ChooserMode };
   'save-reminders': undefined;
   'set-save-reminders': { enabled: boolean };
   'method-state': { origin?: string; scope?: 'library' };
@@ -109,6 +112,7 @@ export interface Responses {
   'set-lock-policy': VaultStatus;
   lock: null;
   activity: number | null;
+  'site-url': string | null;
   site: string | null;
   list: { items: EntrySummary[]; uses: Record<string, number>; methods: MethodLibrary | null };
   read: Entry;
@@ -130,6 +134,8 @@ export interface Responses {
   'fill-current': null;
   'auto-fill-enabled': boolean;
   'set-auto-fill': boolean;
+  'chooser-mode': ChooserMode;
+  'set-chooser-mode': ChooserMode;
   'save-reminders': boolean;
   'set-save-reminders': boolean;
   'method-state': MethodState | null;

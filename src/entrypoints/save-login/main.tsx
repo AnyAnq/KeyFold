@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { browser } from 'wxt/browser';
 import { savePopupPort, submittedKey, type SubmissionDraft } from '../../fill/protocol';
 import { sessionStorageKey } from '../../messages';
-import { Icon } from '../../ui/action-row';
 import { errorMessage, request } from '../../ui/client';
 import '../../ui/styles.css';
 import './save-login.css';
@@ -97,8 +96,8 @@ function SaveLogin({ cardToken, card }: { cardToken?: string; card?: MessagePort
     onKeyDown={event => {
       if (event.key === 'Escape' && !busy) void cancel();
     }}>
-    <header><span class="save-mark"><Icon name="lock" /></span><div>
-      <h1 title={draft.origin}>{host}</h1><small>{card && 'KeyPocket · '}{draft.matches.length ? '更新登录密码' : '保存登录密码'}</small>
+    <header><span class="save-mark"><img src="/keyfold.svg" width="30" height="30" alt="" /></span><div>
+      <h1 title={draft.origin}>{host}</h1><small>{card && 'KeyFold · '}{draft.matches.length ? '更新登录密码' : '保存登录密码'}</small>
     </div></header>
     {card && !showFields && <div class="card-account"><span>{draft.username}</span>
       <button type="button" class="quiet" disabled={busy} onClick={() => setEditing(true)}>编辑</button></div>}
@@ -118,7 +117,7 @@ function SaveLogin({ cardToken, card }: { cardToken?: string; card?: MessagePort
     </fieldset>}
     {error && <p class="error small" role="alert">{error}</p>}
     <footer>
-      <button ref={primary} class="primary" type="submit" disabled={busy}>保存</button>
+      <button ref={primary} class="primary" type="submit" disabled={busy}>{draft.matches.length ? '更新密码' : '保存密码'}</button>
       <button type="button" class="button" disabled={busy} onClick={() => void cancel()}>取消</button>
     </footer>
     {showFields && <button type="button" class="quiet block-site" title={'以后不再提醒保存 ' + host + ' 的登录'} disabled={busy} onClick={() => void finish(true)}>屏蔽网站</button>}

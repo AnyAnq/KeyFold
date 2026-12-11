@@ -32,14 +32,14 @@ export function BulkDelete({ rows, selection, searching, onSelect, onClear, onDe
     <div class="cluster">
       {selection.size > 0 && <><span class="item-count" role="status">已选 {selection.size} 项</span>
         <button type="button" class="quiet" disabled={busy} onClick={onClear}>清除选择</button></>}
-      <button type="button" class="button danger" disabled={!selection.size || busy} aria-haspopup="dialog"
-        onClick={() => dialog.current?.showModal()}>批量删除</button>
+      {selection.size > 0 && <button type="button" class="button danger" disabled={busy} aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}>批量删除</button>}
     </div>
     <dialog ref={dialog} class="entry-delete-dialog" aria-labelledby="bulk-delete-title" aria-describedby="bulk-delete-summary"
       onCancel={event => { if (busy) event.preventDefault(); }}>
       <h2 id="bulk-delete-title">删除选中的 {selection.size} 项？</h2>
       <p id="bulk-delete-summary">{[counts.login && `${counts.login} 条密码`, counts.note && `${counts.note} 条安全笔记`,
-        counts.method && `${counts.method} 个登录标签`].filter(Boolean).join('、')}。这些条目将移入回收站。已连接云同步时，这些删除也会同步。</p>
+        counts.method && `${counts.method} 个登录方式`].filter(Boolean).join('、')}。这些条目将移入回收站。已连接云同步时，这些删除也会同步。</p>
       {selection.size > visibleCount && <p class="muted small">其中 {selection.size - visibleCount} 项不在当前列表中。</p>}
       <div class="cluster">
         <button type="button" class="quiet" autofocus disabled={busy} onClick={() => dialog.current?.close()}>取消</button>

@@ -1,4 +1,5 @@
-.generator-layout { width: min(100% - 32px, 650px); margin: clamp(28px, 8vw, 72px) auto; }
+.generator-standalone { width: min(calc(100% - 32px), 650px); margin: clamp(28px, 8vw, 72px) auto; }
+.generator-layout { width: 100%; min-width: 0; margin: 0; }
 .generator-layout h1 { margin-bottom: 18px; }
 .generator-panel { display: grid; gap: 18px; }
 .generator-result { display: flex; align-items: center; gap: 16px; padding: 16px; border: 1px solid var(--edge); border-radius: var(--panel-radius); background: var(--surface); }
@@ -7,7 +8,6 @@
 .generator-settings { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
 .generator-settings .password-rules { display: grid; gap: 10px; }
 .generator-panel p { margin: 0; }
-@media (max-width: 430px) {
-  .generator-result { align-items: flex-start; flex-direction: column; }
-  .generator-result button { align-self: stretch; }
-}
+.generator-settings { flex-wrap: wrap; }
+.generator-result { flex-wrap: wrap; }
+.generator-result code { min-width: min(100%, 155px); }

@@ -18,11 +18,11 @@ export function showSaveCard(token: string, expiresAt: number, kind: CardKind = 
   if (card?.token === token && card.frame.parentElement === mount) return;
   closeSaveCard(undefined, kind);
   const frame = document.createElement('iframe');
-  frame.title = kind === 'method' ? 'KeyPocket 网站登录方式' : 'KeyPocket 保存登录';
+  frame.title = kind === 'method' ? 'KeyFold 网站登录方式' : 'KeyFold 保存登录';
   const url = new URL(browser.runtime.getURL(kind === 'method' ? '/site-method.html' : '/save-login.html'));
   frame.src = url.href;
   frame.referrerPolicy = 'no-referrer';
-  frame.style.cssText = 'all:initial!important;display:block!important;position:fixed!important;z-index:2147483647!important;width:344px!important;height:0!important;margin:0 auto!important;border:0!important;border-radius:14px!important;box-shadow:0 3px 22px #13251b44!important;color-scheme:light dark!important;';
+  frame.style.cssText = 'all:initial!important;display:block!important;position:fixed!important;z-index:2147483647!important;width:344px!important;height:0!important;margin:0 auto!important;border:0!important;border-radius:14px!important;box-shadow:0 3px 22px #302a2140!important;color-scheme:light dark!important;';
   const viewport = window.visualViewport;
   function position() {
     const left = viewport?.offsetLeft ?? 0;

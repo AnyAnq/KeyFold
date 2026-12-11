@@ -73,7 +73,7 @@ export function PasswordImport() {
       disabled={busy} onChange={event => void select(event.currentTarget.files?.[0])} /></label>
     <details class="import-help" open={!preview}><summary>支持的来源与格式</summary>
       <dl>
-        <dt>KeyPocket</dt><dd>明文 JSON 或 CSV</dd>
+        <dt>KeyFold</dt><dd>明文 JSON 或 CSV</dd>
         <dt>Bitwarden</dt><dd>未加密 JSON 或 CSV</dd>
         <dt>1Password</dt><dd>CSV，或解压 1PUX 后的 export.data</dd>
         <dt>Edge / Google Chrome</dt><dd>密码管理器导出的 CSV</dd>

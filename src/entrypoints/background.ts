@@ -17,6 +17,7 @@ async function dispatch(type: unknown, data: unknown): Promise<unknown> {
   const fields = data === undefined ? {} : object(data);
   switch (type) {
     case 'status': return vault.status();
+    case 'site-url': return vault.siteUrl();
     case 'site': return vault.site();
     case 'reset-vault': return vault.resetVault(fields.vaultId);
     case 'unlock': return vault.unlock(fields.password);
@@ -48,6 +49,8 @@ async function dispatch(type: unknown, data: unknown): Promise<unknown> {
     case 'fill-current': return fill.fillCurrent(fields.id);
     case 'auto-fill-enabled': return fill.autoFillEnabled();
     case 'set-auto-fill': return fill.setAutoFill(fields.enabled);
+    case 'chooser-mode': return fill.chooserMode();
+    case 'set-chooser-mode': return fill.setChooserMode(fields.mode);
     case 'save-reminders': return fill.saveReminders();
     case 'set-save-reminders': return fill.setSaveReminders(fields.enabled);
     case 'method-state':
@@ -182,13 +185,18 @@ export default defineBackground(() => {
   browser.tabs.onRemoved.addListener(tabId => { void enqueue(async () => { await fill.cleanSubmissions(tabId); await tabClosed(tabId); }).catch(() => undefined); });
   browser.webNavigation.onCreatedNavigationTarget.addListener(event => { void enqueue(() => childOpened(event)).catch(() => undefined); });
   browser.tabs.onActivated.addListener(({ tabId }) => {
-    void browser.tabs.sendMessage(tabId, { channel: pageChannel, type: 'retry-auto-fill' }, { frameId: 0 }).catch(() => undefined);
+    void browser.tabs.sendMessage(tabId, { channel: pageChannel, type: 'retry-auto-fill' }).catch(() => undefined);
   });
   browser.webNavigation.onCommitted.addListener(event => {
     if (event.frameId === 0 && event.documentLifecycle === 'active') {
       void enqueue(async () => { await navigated(event); await fill.submissionNavigation(event); }).catch(() => undefined);
     }
   });
+  function changedRoute({ tabId, frameId }: { tabId: number; frameId: number }) {
+    void browser.tabs.sendMessage(tabId, { channel: pageChannel, type: 'retry-auto-fill', navigation: true }, frameId ? { frameId } : undefined).catch(() => undefined);
+  }
+  browser.webNavigation.onHistoryStateUpdated.addListener(changedRoute);
+  browser.webNavigation.onReferenceFragmentUpdated.addListener(changedRoute);
   browser.tabs.onUpdated.addListener((tabId, change) => {
     if (change.status === 'complete') scheduleReminder(tabId);
   });
@@ -196,6 +204,9 @@ export default defineBackground(() => {
     const session = changes[sessionName] as { oldValue?: { vaultId: string }; newValue?: { vaultId: string } } | undefined;
     if (area === 'session' && session && session.oldValue?.vaultId !== session.newValue?.vaultId) {
       void enqueue(() => refreshMethods(true)).catch(() => undefined);
+      void browser.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
+        if (tab?.id !== undefined) return browser.tabs.sendMessage(tab.id, { channel: pageChannel, type: 'retry-auto-fill' });
+      }).catch(() => undefined);
     }
     const drafts = changes[submittedKey];
     if (area === 'session' && drafts?.oldValue) {

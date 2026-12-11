@@ -1,3 +1,5 @@
+import { RE2JS } from 're2js';
+
 export const formatVersion = 1;
 export const iterations = 600_000;
 export const maxBackupBytes = 32 * 1024 * 1024;
@@ -34,9 +36,13 @@ export interface VaultSnapshot {
   entries: EncryptedEntry[];
 }
 
+export const uriMatchModes = ['host', 'domain', 'exact', 'prefix', 'regex', 'never'] as const;
+export type UriMatchMode = typeof uriMatchModes[number];
+export type UriRule = { url: string; mode: Exclude<UriMatchMode, 'host'>; pattern?: string };
+
 type EntryMetadata = {
   title: string;
-} & ({ kind: 'login'; username: string; urls: string[]; origins: string[] } | { kind: 'note' });
+} & ({ kind: 'login'; username: string; urls: string[]; origins: string[]; uriRules?: UriRule[] } | { kind: 'note' });
 
 export interface EntryBody {
   secret: string;
@@ -59,7 +65,7 @@ export function archiveMethodTag(record: Extract<MethodRecord, { origin: string 
 }
 export const methodSwitchId = '00000000-0000-0000-0000-000000000001';
 export const methodOptions = ['微信扫码', '支付宝扫码', '扫码登录', 'Google 账号登录', 'GitHub 登录', 'QQ 授权', '微信授权'];
-export const methodUpgradeNotice = '首次保存此设置或标签后，使用这份密码库的其他设备需要更新 KeyPocket，才能读取和同步。';
+export const methodUpgradeNotice = '首次保存此设置或登录方式后，使用这份密码库的其他设备需要更新 KeyFold，才能读取和同步。';
 
 export interface Catalog {
   accountName: string | null;
@@ -132,7 +138,22 @@ function entryMetadata(value: Record<string, unknown>): EntryMetadata {
   if (origins.some((origin) => !validOrigins.has(origin))) {
     throw new VaultError('可填充来源必须来自条目中保存的 HTTPS 网址。');
   }
-  return { kind: 'login', title, username, urls, origins };
+  const uriRules = value.uriRules === undefined ? [] : list(value.uriRules, 100).map(raw => {
+    const rule = object(raw);
+    const url = string(rule.url, 4096);
+    const mode = rule.mode as UriMatchMode;
+    if (!urls.includes(url) || !httpsOrigin(url) || mode === 'host' || !uriMatchModes.includes(mode)) {
+      throw new VaultError('网址匹配规则无效。');
+    }
+    if (mode !== 'regex') return { url, mode };
+    const pattern = string(rule.pattern, 512);
+    if (!pattern.trim()) throw new VaultError('请填写网址正则表达式。');
+    try { RE2JS.compile(pattern); }
+    catch { throw new VaultError('网址正则表达式无效或使用了不支持的语法。'); }
+    return { url, mode, pattern };
+  });
+  if (new Set(uriRules.map(rule => rule.url)).size !== uriRules.length) throw new VaultError('一个网址只能设置一条匹配规则。');
+  return { kind: 'login', title, username, urls, origins, ...(uriRules.length && { uriRules }) };
 }
 
 function entrySecret(value: unknown): string {
@@ -176,7 +197,7 @@ function readMethodRecord(value: unknown, libraryVersion: boolean): MethodRecord
     return { id: id(archived.id), tag: readLoginTag(archived.tag), trashedAt: readTrashedAt(archived.trashedAt),
       ...(archived.favorite === true && { favorite: true as const }) };
   }) : undefined;
-  if (trash && new Set(trash.map(item => item.id)).size !== trash.length) throw new VaultError('回收站包含重复的登录标签。');
+  if (trash && new Set(trash.map(item => item.id)).size !== trash.length) throw new VaultError('回收站包含重复的登录方式。');
   return { ...key, origin, tag: row.tag === null ? null : readLoginTag(row.tag),
     ...(libraryVersion && row.tag !== null && row.favorite === true && { favorite: true as const }),
     ...(trash?.length && { trash }) };
@@ -184,13 +205,13 @@ function readMethodRecord(value: unknown, libraryVersion: boolean): MethodRecord
 
 export function readCatalog(value: unknown): Catalog {
   const data = object(value);
-  if (data.version !== undefined && data.version !== 2 && data.version !== 3) throw new VaultError('请更新扩展以读取此密码库。');
-  const libraryVersion = data.version === 3;
+  if (data.version !== undefined && data.version !== 2 && data.version !== 3 && data.version !== 4) throw new VaultError('请更新扩展以读取此密码库。');
+  const libraryVersion = data.version === 3 || data.version === 4;
   const methods = data.version !== undefined ? list(data.methods, maxEntries + 1).map(row => readMethodRecord(row, libraryVersion)) : undefined;
   const sites = methods?.filter(record => 'origin' in record).map(record => record.origin) ?? [];
   if (new Set(sites).size !== sites.length || sites.length > maxEntries) throw new VaultError('网站登录方式目录无效。');
   if ((methods?.reduce((count, row) => count + ('origin' in row ? row.trash?.length ?? 0 : 0), 0) ?? 0) > maxEntries) {
-    throw new VaultError('回收站登录标签超出数量上限。');
+    throw new VaultError('回收站登录方式超出数量上限。');
   }
   const items = list(data.version !== undefined ? data.entries : data.items, maxEntries).map((value): EntrySummary => {
     const row = object(value);
@@ -236,7 +257,7 @@ export function readHeader(value: unknown): VaultHeader {
 export function readSnapshot(value: unknown): VaultSnapshot {
   const data = object(value);
   if (data.format !== 'keypocket' || data.version !== formatVersion) {
-    throw new VaultError('该文件的 KeyPocket 备份版本不受支持。');
+    throw new VaultError('该文件的 KeyFold 备份版本不受支持。');
   }
   const state = object(data.state);
   return {

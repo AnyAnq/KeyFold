@@ -99,7 +99,7 @@ function login(title: string, username: string, secret: string, urls: string[], 
 
 function tableSource(keys: string[]) {
   const has = (...columns: string[]) => columns.every(key => keys.includes(key));
-  if (has(...passwordCsvColumns)) return 'KeyPocket';
+  if (has(...passwordCsvColumns)) return 'KeyFold';
   if (has('type', 'name', 'notes', 'login_uri', 'login_username', 'login_password')) return 'Bitwarden';
   if (has('title', 'note') && keys.every(key => ['title', 'note', 'category'].includes(key))) return 'Dashlane 安全笔记';
   if (has('url', 'username', 'password') || has('website', 'username', 'password')) {
@@ -112,7 +112,7 @@ function tableSource(keys: string[]) {
 
 function tableEntry(source: string, data: Fields): EntryInput {
   const read = (key: string) => field(data[key]);
-  if (source === 'KeyPocket') {
+  if (source === 'KeyFold') {
     const cell = (key: string) => readPasswordCsvCell(read(key));
     if (cell('keypocket_type') === 'note') return { kind: 'note', title: cell('title'), secret: cell('notes') };
     if (cell('keypocket_type') !== 'login') throw new VaultError('当前支持登录和安全笔记');
@@ -253,7 +253,7 @@ export function parsePasswordFile(text: string): ParsedFile {
   const source = tableSource(keys);
   return { format: source + ' CSV', rows: rows.map(({ line, cells }) => {
     const data = Object.fromEntries(keys.map((key, i) => [key, cells[i]]));
-    const title = source === 'KeyPocket' ? readPasswordCsvCell(data.title ?? '') : data.name ?? data.title;
+    const title = source === 'KeyFold' ? readPasswordCsvCell(data.title ?? '') : data.name ?? data.title;
     return parseRow(line, title, () => {
       if (cells.length !== keys.length) throw new VaultError('列数与表头不一致');
       return tableEntry(source, data);

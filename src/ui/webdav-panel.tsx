@@ -208,7 +208,7 @@ export function WebDavPanel({ connection, empty, pinOnly, onBack, onConnectionCh
             <button type="button" class="button" disabled={busy} onClick={() => { setAction('restore'); void verifyRestore(); }}>验证并恢复</button>
           </> : <button type="button" class="button" disabled={busy} onClick={() => void pull()}>拉取所选备份</button>}
         </div>
-      </> : <p role="status" class="muted">此目录还没有 KeyPocket 备份。</p>)}
+      </> : <p role="status" class="muted">此目录还没有 KeyFold 备份。</p>)}
       {busy && <p role="status" class="muted">正在访问 WebDAV…</p>}
     </>}
   </section>;

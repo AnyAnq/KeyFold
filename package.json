@@ -16,7 +16,9 @@
   },
   "dependencies": {
     "aws4fetch": "1.0.20",
-    "preact": "^10.27.2"
+    "preact": "^10.27.2",
+    "re2js": "2.10.0",
+    "tldts": "7.4.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

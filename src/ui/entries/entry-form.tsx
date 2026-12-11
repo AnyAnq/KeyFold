@@ -1,8 +1,10 @@
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { generatePassword } from '../../fill/protocol';
 import { defaultPasswordOptions, PasswordRules } from '../password-rules';
-import { httpsOrigin, type Entry, type EntryInput, type EntrySummary } from '../../vault/model';
+import { httpsOrigin, uriMatchModes, type Entry, type EntryInput, type EntrySummary, type UriMatchMode, type UriRule } from '../../vault/model';
+import { uriMatchLabels } from '../../fill/uri-match';
 import { errorMessage, request } from '../client';
+import { DeleteEntry } from './entry-delete';
 import { Icon } from '../action-row';
 import { type GeneratedDraft } from '../../fill/protocol';
 
@@ -19,6 +21,7 @@ export function EntryForm({ original, kind, site, generated, onBack, onSave, onD
   const [title, setTitle] = useState(original?.title ?? (generated ? new URL(generated.origin).hostname : ''));
   const [username, setUsername] = useState(website?.username ?? generated?.username ?? '');
   const [urls, setUrls] = useState(website?.urls.join('\n') ?? site ?? '');
+  const [uriRules, setUriRules] = useState<UriRule[]>(website?.uriRules ?? []);
   const [excludedOrigins, setExcludedOrigins] = useState(() => website?.urls.map(httpsOrigin)
     .filter((origin): origin is string => !!origin && !website.origins.includes(origin)) ?? []);
   const [secret, setSecret] = useState(generated?.password ?? original?.secret ?? '');
@@ -26,12 +29,14 @@ export function EntryForm({ original, kind, site, generated, onBack, onSave, onD
   const [visible, setVisible] = useState(false);
   const [generator, setGenerator] = useState(false);
   const [options, setOptions] = useState(defaultPasswordOptions);
-  const deleteDialog = useRef<HTMLDialogElement>(null);
-  const [deleteError, setDeleteError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const addresses = urls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean);
+  const addresses = [...new Set(urls.split(/\r?\n/).map((url) => url.trim()).filter(Boolean))];
   const availableOrigins = [...new Set(addresses.map(httpsOrigin).filter((origin) => origin !== undefined))];
+
+  function changeRule(url: string, mode: UriMatchMode, pattern?: string) {
+    setUriRules(rules => [...rules.filter(rule => rule.url !== url), ...(mode === 'host' ? [] : [{ url, mode, pattern }])]);
+  }
 
   async function save() {
     setBusy(true);
@@ -39,6 +44,7 @@ export function EntryForm({ original, kind, site, generated, onBack, onSave, onD
     try {
       const entry: EntryInput = kind === 'note' ? { kind, title, secret } : {
         kind, title, secret, note, username, urls: addresses, origins: availableOrigins.filter((origin) => !excludedOrigins.includes(origin)),
+        uriRules: uriRules.filter(rule => addresses.includes(rule.url)),
       };
       const result = await request('save', { entry, id: original?.id, expectedRevision: original?.revision });
       onSave(result);
@@ -49,27 +55,10 @@ export function EntryForm({ original, kind, site, generated, onBack, onSave, onD
     }
   }
 
-  async function remove() {
-    if (!original) return;
-    setBusy(true);
-    setDeleteError('');
-    try {
-      await request('remove', { id: original.id, expectedRevision: original.revision });
-      onDelete(original.id);
-    } catch (failure) {
-      setDeleteError(errorMessage(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return <form class="entry-form stack" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <div class="cluster between">
-      <button type="button" class="quiet back" onClick={onBack}><Icon name="back" />返回列表</button>
-      {original && <button type="button" class="quiet danger" aria-haspopup="dialog" disabled={busy} onClick={() => {
-        setDeleteError('');
-        deleteDialog.current?.showModal();
-      }}>删除条目</button>}
+      <button type="button" class="quiet back" disabled={busy} onClick={onBack}><Icon name="back" />返回</button>
+      {original && <DeleteEntry row={original} disabled={busy} onDelete={onDelete} />}
     </div>
     <h1>{original ? '编辑条目' : kind === 'login' ? '添加登录' : '新建安全笔记'}</h1>
     <label>名称<input required maxLength={200} value={title} onInput={(event) => setTitle(event.currentTarget.value)} /></label>
@@ -104,19 +93,29 @@ export function EntryForm({ original, kind, site, generated, onBack, onSave, onD
           }} />{origin}
         </label>)}
       </fieldset>}
+      {availableOrigins.length > 0 && <details open={Boolean(website?.uriRules?.length)}>
+        <summary>网址匹配方式</summary>
+        <div class="stack">
+          <p class="muted small">基础域名可包含同一基础域下的子域。前缀和正则仅在所填网址的来源内匹配。</p>
+          {addresses.filter(httpsOrigin).map(url => {
+            const rule = uriRules.find(rule => rule.url === url);
+            return <div class="stack" key={url}>
+              <label class="wrap">{url}<select aria-label={`匹配方式 ${url}`} value={rule?.mode ?? 'host'}
+                onChange={event => changeRule(url, event.currentTarget.value as UriMatchMode)}>
+                {uriMatchModes.map(mode => <option key={mode} value={mode}>{uriMatchLabels[mode]}</option>)}
+              </select></label>
+              {rule?.mode === 'regex' && <label>正则表达式<input required maxLength={512} spellcheck={false}
+                value={rule.pattern ?? ''} onInput={event => changeRule(url, 'regex', event.currentTarget.value)} /></label>}
+            </div>;
+          })}
+        </div>
+      </details>}
       <label>备注<textarea rows={2} value={note} maxLength={64_000} onInput={(event) => setNote(event.currentTarget.value)} /></label>
     </> : <label>笔记<textarea rows={7} value={secret} maxLength={64_000} onInput={(event) => setSecret(event.currentTarget.value)} /></label>}
     {error && <p class="error" role="alert">{error}</p>}
-    <button type="submit" class="primary" disabled={busy}>{busy ? '正在保存…' : '保存'}</button>
-    {original && <dialog ref={deleteDialog} class="entry-delete-dialog" aria-labelledby="entry-delete-title"
-      onCancel={(event) => { if (busy) event.preventDefault(); }}>
-      <h2 id="entry-delete-title">删除这条记录？</h2>
-      <p>条目将移入回收站，可以在管理页恢复。</p>
-      {deleteError && <p class="error" role="alert">{deleteError}</p>}
-      <div class="cluster">
-        <button type="button" class="quiet" autofocus disabled={busy} onClick={() => deleteDialog.current?.close()}>取消</button>
-        <button type="button" class="button danger" disabled={busy} onClick={() => void remove()}>{busy ? '正在删除…' : '确认删除'}</button>
-      </div>
-    </dialog>}
+    <footer class="record-form-footer">
+      <button type="button" class="button" disabled={busy} onClick={onBack}>取消</button>
+      <button type="submit" class="primary" disabled={busy}>{busy ? '正在保存…' : '保存'}</button>
+    </footer>
   </form>;
 }

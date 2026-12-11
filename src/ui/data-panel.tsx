@@ -2,7 +2,6 @@ import { useRef, useState } from 'preact/hooks';
 import type { RestorePreview } from '../messages';
 import { maxBackupBytes } from '../vault/model';
 import { ActionRow, Icon } from './action-row';
-import { PasswordImport } from './password-import';
 import { errorMessage, request } from './client';
 
 export function RestoreConfirmation({ data, busy, onConfirm, onCancel }: {
@@ -10,7 +9,7 @@ export function RestoreConfirmation({ data, busy, onConfirm, onCancel }: {
 }) {
   return <>
     <p>已验证 {data.logins} 条登录和 {data.notes} 条安全笔记。</p>
-    {!!data.siteTags && <p>网站登录方式标签 · {data.siteTags} 条</p>}
+    {!!data.siteTags && <p>网站登录方式 · {data.siteTags} 条</p>}
     {!!data.trashed && <p>回收站 · {data.trashed} 项</p>}
     {data.methodSwitch !== undefined && <p>网站登录方式提醒 · {data.methodSwitch ? '开启' : '关闭'}</p>}
     {data.expected !== null && <p class="error">确认后会替换当前密码库中的 {data.existing} 条记录。</p>}
@@ -124,7 +123,7 @@ export function Backup({ pinOnly = false }: { pinOnly?: boolean }) {
     setNotice('');
     try {
       const text = await request('backup', { password });
-      downloadFile(new File([text], `KeyPocket-${new Date().toISOString().slice(0, 10)}.kpb`, { type: 'application/octet-stream' }));
+      downloadFile(new File([text], `KeyFold-${new Date().toISOString().slice(0, 10)}.kpb`, { type: 'application/octet-stream' }));
       setShowPassword(false);
       setNotice('已创建加密备份。');
     } catch (failure) {
@@ -160,7 +159,7 @@ export function PasswordExport({ withTrigger = false }: { withTrigger?: boolean 
       if (!form.current) return;
       const date = new Date().toISOString().slice(0, 10);
       const type = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8';
-      downloadFile(new File([text], `KeyPocket-${date}.${format}`, { type }));
+      downloadFile(new File([text], `KeyFold-${date}.${format}`, { type }));
       setNotice('已开始下载明文文件。');
     } catch (failure) {
       setError(errorMessage(failure));
@@ -178,11 +177,11 @@ export function PasswordExport({ withTrigger = false }: { withTrigger?: boolean 
   }}>
     <div class="view-heading"><h2 id="export-heading">导出明文</h2>
       <p class="error" id="export-warning">文件内的密码和安全笔记可直接读取，请妥善保管。</p>
-      <p class="muted small">网站登录方式标签随加密备份保存。</p>
+      <p class="muted small">网站登录方式随加密备份保存。</p>
     </div>
     <label>文件格式<select value={format} disabled={busy} onChange={event => setFormat(event.currentTarget.value === 'csv' ? 'csv' : 'json')}>
       <option value="json">JSON（Bitwarden 格式）</option>
-      <option value="csv">CSV（KeyPocket 格式）</option>
+      <option value="csv">CSV（KeyFold 格式）</option>
     </select></label>
     <div class="cluster">
       <button type="submit" class="primary" disabled={busy} aria-describedby="export-warning">{busy ? '正在导出…' : '下载明文文件'}</button>
@@ -193,21 +192,18 @@ export function PasswordExport({ withTrigger = false }: { withTrigger?: boolean 
   </form>;
 }
 
-export function DataPanel({ onVaultChanged, pinOnly }: { onVaultChanged: (message: string) => void; pinOnly: boolean }) {
-  const [tool, setTool] = useState<'restore' | 'import' | 'export'>();
-  if (tool) return <div class="stack">
-    <button type="button" class="quiet back" onClick={() => setTool(undefined)}><Icon name="back" />返回数据管理</button>
-    {tool === 'restore' && <Restore onVaultChanged={onVaultChanged} />}
-    {tool === 'import' && <PasswordImport />}
-    {tool === 'export' && <PasswordExport />}
-  </div>;
-  return <section class="stack">
-    <h1>数据管理</h1>
-    <div class="action-list">
+export type Tool = 'generator' | 'import' | 'export' | 'restore';
+
+export function ToolsHome({ pinOnly, navigate }: { pinOnly: boolean; navigate: (tool: Tool) => void }) {
+  return <section class="stack"><h1>工具</h1>
+    <div class="action-list"><ActionRow icon="pin" title="密码生成器" detail="生成并复制随机密码" onClick={() => navigate('generator')} /></div>
+    <section class="workspace-group"><h2>导入与导出</h2><div class="action-list">
+      <ActionRow icon="import" title="导入密码库" detail="从 JSON 或 CSV 导入密码和安全笔记" onClick={() => navigate('import')} />
+      <ActionRow icon="download" title="导出明文" detail="将密码和安全笔记下载为 JSON 或 CSV" onClick={() => navigate('export')} />
+    </div></section>
+    <section class="workspace-group"><h2>备份与恢复</h2><div class="action-list">
       <Backup pinOnly={pinOnly} />
-      <ActionRow icon="download" title="导出明文" detail="将密码和安全笔记下载为 JSON 或 CSV" onClick={() => setTool('export')} />
-      <ActionRow icon="restore" title="从备份恢复" detail="验证 .kpb 文件并预览记录" onClick={() => setTool('restore')} />
-      <ActionRow icon="import" title="导入密码库" detail="从 JSON 或 CSV 导入密码和安全笔记" onClick={() => setTool('import')} />
-    </div>
+      <ActionRow icon="restore" title="从备份恢复" detail="验证 .kpb 文件并预览记录" onClick={() => navigate('restore')} />
+    </div></section>
   </section>;
 }

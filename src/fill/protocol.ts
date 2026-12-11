@@ -1,5 +1,6 @@
 export const pageChannel = 'keypocket:page-v1';
 export const chooserChannel = 'keypocket:chooser-v1';
+export const chooserTokenMessage = 'keypocket:chooser-token';
 export const chooserSizeMessage = 'keypocket:chooser-height';
 export const disabledSitesKey = 'keypocket-disabled-field-sites';
 export const fillUsageKey = 'keypocket-fill-usage';
@@ -9,6 +10,8 @@ export const submittedKey = 'keypocket-submitted-logins';
 export const savePopupPort = 'keypocket:save-popup';
 export const passwordCardClosed = 'keypocket:password-card-closed';
 export const reminderBlocksPrefix = 'keypocket-reminder-blocks:';
+export type ChooserMode = 'focus' | 'button' | 'off';
+export type FillPreferences = { enabled: boolean; automatic: boolean; chooser: ChooserMode };
 
 export interface PageTarget {
   token: string;

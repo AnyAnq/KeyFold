@@ -19,12 +19,12 @@ function Card({ data, act }: { data: MethodCard; act: (type: string, value?: Log
     catch (failure) { setError(failure instanceof Error ? failure.message : '请重试。'); setBusy(false); }
   }
   return <form class="save-login stack" onSubmit={e => { e.preventDefault(); void finish('save'); }}>
-    <small class="muted">KeyPocket · {new URL(data.origin).host}</small>
+    <small class="muted">KeyFold · {new URL(data.origin).host}</small>
     <strong>{data.prompt ? '记录这次登录方式？' : '上次使用 ' + [data.tag?.method, data.tag?.remark].filter(Boolean).join(' · ')}</strong>
     {data.prompt && <><TagFields tag={tag} onChange={setTag} />
       {data.upgrade && <small class="muted">{methodUpgradeNotice}</small>}</>}
     {error && <p class="error" role="alert">{error}</p>}
-    <div class="cluster">{data.prompt && <button type="submit" class="primary" disabled={busy}>保存</button>}
+    <div class="cluster">{data.prompt && <button type="submit" class="primary" disabled={busy}>保存登录方式</button>}
       <button type="button" class="quiet" disabled={busy} onClick={() => void finish('dismiss')}>{data.prompt ? '忽略' : '关闭'}</button>
     </div></form>;
 }

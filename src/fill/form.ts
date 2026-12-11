@@ -1,4 +1,5 @@
 import { httpsOrigin } from '../vault/model';
+import { activeInput, fillRoots, type FillRoot } from './dom';
 
 type FieldUse = 'login' | 'generate';
 
@@ -18,6 +19,7 @@ const registrationWords = /sign[ -]?up|register|create(?: an?)? account|reset pa
 const otpWords = /one[ -]?time|verification|\b(?:otp|totp|mfa|2fa|captcha)\b|验证码|校验码|动态码/i;
 const newWords = /new[ _-]?password|confirm|repeat|retype|新密码|确认密码|再次输入/i;
 const userWords = /user(?:name|[ _-]?id)?|e[ -]?mail|account|login|手机号|用户名|邮箱|账号|帐号/i;
+const unrelatedText = /password|passcode|\bpin\b|search|captcha|密码|验证码|搜索|邀请码/i;
 const loginRegion = 'section, dialog, [role="dialog"], [role="form"]';
 const submissionBoundary = 'form, [role="form"], dialog, [role="dialog"], main, article, aside, header, nav, [role="navigation"], footer';
 const buttons = 'button, input[type="button"], input[type="submit"], [role="button"]';
@@ -56,30 +58,42 @@ function hasLoginButton(region: HTMLElement, owner?: HTMLElement, allowSubmit = 
     (owner ? submissionOwner(el) === owner : el.closest(loginRegion) === region) && isLoginButton(el, region, allowSubmit));
 }
 
-function fieldLabel(field: HTMLInputElement): string {
+function fieldLabel(field: HTMLInputElement, includeAdjacent = true): string {
   const labels = Array.from(field.labels ?? [], label => label.textContent);
   const aria = field.getAttribute('aria-label');
+  const root = field.getRootNode();
+  const referenced = (root instanceof Document || root instanceof ShadowRoot)
+    ? field.getAttribute('aria-labelledby')?.trim().split(/\s+/).map(id => root.getElementById(id)?.textContent?.trim()).filter(Boolean).join(' ') : undefined;
   const previous = field.previousElementSibling ?? field.parentElement?.previousElementSibling;
-  const adjacent = !aria && !field.placeholder && !labels.length && previous?.matches('label, span, div, p')
+  const adjacent = includeAdjacent && !aria && !referenced && !field.placeholder && !labels.length && previous?.matches('label, span, div, p')
     && !previous.childElementCount ? previous.textContent?.trim() : undefined;
-  return [aria, field.placeholder, field.name, field.id, ...labels, adjacent && adjacent.length <= 40 ? adjacent : ''].filter(Boolean).join(' ');
+  return [aria, referenced, field.placeholder, field.name, field.id, ...labels, adjacent && adjacent.length <= 40 ? adjacent : ''].filter(Boolean).join(' ');
 }
 
 export function fieldRole(field: HTMLInputElement): 'username' | 'password' | 'new' | 'otp' | 'other' {
   const tokens = field.autocomplete.toLowerCase().split(/\s+/);
-  if (tokens.includes('one-time-code') || otpWords.test(fieldLabel(field))) return 'otp';
-  if (field.type === 'text' && tokens.includes('current-password')) return 'password';
-  if (field.type === 'password') {
+  const currentPassword = (field.type === 'text' || field.type === 'password')
+    && tokens.includes('current-password') && !tokens.includes('new-password');
+  const label = fieldLabel(field, !currentPassword);
+  if (tokens.includes('one-time-code') || otpWords.test(label)) return 'otp';
+  if (currentPassword) return 'password';
+  const namedPassword = field.type === 'text' && !tokens.includes('username') && !tokens.includes('email')
+    && /(?:^|[\s_.:-])(?:password|passwd|pwd)\d*(?=$|[\s_.:-])/i.test(field.name + ' ' + field.id);
+  if (field.type === 'password' || namedPassword) {
     if (tokens.includes('new-password')) return 'new';
-    if (tokens.includes('current-password')) return 'password';
-    return newWords.test(fieldLabel(field)) ? 'new' : 'password';
+    return newWords.test(label) ? 'new' : 'password';
   }
-  if (['text', 'email', 'tel'].includes(field.type) && (tokens.includes('username') || tokens.includes('email') || field.type === 'email' || userWords.test(fieldLabel(field)))) return 'username';
+  if (['text', 'email', 'tel'].includes(field.type) && (tokens.includes('username') || tokens.includes('email') || field.type === 'email' || userWords.test(label))) return 'username';
   return 'other';
 }
 
 function editable(field: HTMLInputElement): boolean {
-  if (!field.isConnected || field.disabled || field.readOnly || field.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  if (!field.isConnected || field.matches(':disabled') || field.readOnly) return false;
+  for (let element: Element | null = field; element;) {
+    if (element.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+    const root = element.getRootNode();
+    element = root instanceof ShadowRoot ? root.host : null;
+  }
   return field.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && field.getClientRects().length > 0;
 }
 
@@ -126,7 +140,8 @@ export function planFor(trigger: HTMLInputElement, use: FieldUse, reminderRegion
     const group = submittedGroup(trigger, submissionOwner(trigger));
     if (group) return planFields(trigger, use, group.fields, false);
   }
-  const fields = (form ? Array.from(form.elements) : Array.from((scope ?? document).querySelectorAll('input')))
+  const root = trigger.getRootNode();
+  const fields = (form ? Array.from(form.elements) : Array.from((scope ?? (root instanceof ShadowRoot ? root : document)).querySelectorAll('input')))
     .filter((field): field is HTMLInputElement => field instanceof HTMLInputElement && editable(field)
       && (!reminderRegion || reminderScope(field) === reminderRegion));
   return planFields(trigger, use, fields, !!reminderRegion);
@@ -137,12 +152,11 @@ function planFields(trigger: HTMLInputElement, use: FieldUse, fields: HTMLInputE
   const challenges = strict ? fields.filter(field => fieldRole(field) === 'otp') : [];
   const usernames = fields.filter((field) => fieldRole(field) === 'username');
   const explicit = usernames.filter((field) => field.autocomplete.toLowerCase().split(/\s+/).includes('username'));
-  const username = usernames.includes(trigger) ? trigger : explicit.length === 1 ? explicit[0] : usernames.length === 1 ? usernames[0] : undefined;
+  let username = usernames.includes(trigger) ? trigger : explicit.length === 1 ? explicit[0] : usernames.length === 1 ? usernames[0] : undefined;
   if (strict && usernames.length && !username) return undefined;
   const correction = confirmedLogin && fieldRole(trigger) === 'new' && !newWords.test(fieldLabel(trigger));
   const passwords = fields.filter((field) => fieldRole(field) === 'password' || (correction && field === trigger));
   const newPasswords = fields.filter((field) => fieldRole(field) === 'new' && !(correction && field === trigger));
-  if (challenges.length && (challenges.length !== 1 || !username || passwords.length !== 1 || !imageChallenge(challenges[0]!))) return undefined;
   const destinations = destinationsFor(form);
   if (!destinations) return undefined;
   if (use === 'generate') {
@@ -153,6 +167,12 @@ function planFields(trigger: HTMLInputElement, use: FieldUse, fields: HTMLInputE
     ...Array.from(form.querySelectorAll('button, input[type="submit"], legend')).map((element) => element instanceof HTMLInputElement ? element.value : element.textContent)].join(' ');
   if (newPasswords.length > 0 || passwords.length > 1 || (description && registrationWords.test(description))) return undefined;
   const password = passwords[0];
+  if (password && form && !usernames.length && !challenges.length && (signInWords.test(description || '') || password.autocomplete.split(/\s+/).includes('current-password'))) {
+    const preceding = fields.slice(0, fields.indexOf(password)).filter(field => ['text', 'tel'].includes(field.type)
+      && fieldRole(field) === 'other' && !unrelatedText.test(fieldLabel(field)));
+    if (preceding.length === 1) username = preceding[0];
+  }
+  if (challenges.length && (challenges.length !== 1 || !username || passwords.length !== 1 || !imageChallenge(challenges[0]!))) return undefined;
   if (trigger !== username && trigger !== password) return undefined;
   if (!password && !(explicit.includes(trigger) || description && loginWords.test(description))) return undefined;
   return { use, username, password, trigger, destinations, ...(!form && challenges.length > 0 && { waitForDismissal: true }) };
@@ -227,11 +247,14 @@ export function submittedLoginPlan(trigger: Element, gesture: SubmitGesture): Fi
   return planFields(group.password, 'login', group.fields, true, confirmed);
 }
 
-export function findLoginPlan(automatic = false): FieldPlan | undefined {
-  if (!automatic && document.activeElement instanceof HTMLInputElement) {
-    return planFor(document.activeElement, 'login');
+export function findLoginPlan(automatic = false, roots?: FillRoot[]): FieldPlan | undefined {
+  if (!automatic) {
+    const field = activeInput();
+    const focused = field && planFor(field, 'login');
+    if (focused) return focused;
   }
-  const fields = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="password"], input[autocomplete~="username"]'));
+  const fields = (roots ?? fillRoots()).flatMap(root => [...root.querySelectorAll<HTMLInputElement>(
+    'input[type="password" i], input[autocomplete~="username" i], input[autocomplete~="current-password" i]')]);
   const byForm = new Map<Element, FieldPlan>();
   for (const field of fields) {
     const scope = automatic ? reminderScope(field) : null;
@@ -253,7 +276,8 @@ export function findLoginPlan(automatic = false): FieldPlan | undefined {
     if (plan) byForm.set(plan.password ?? plan.trigger, plan);
   }
   const plan = byForm.size === 1 ? byForm.values().next().value : undefined;
-  if (automatic && (plan?.username?.value || plan?.password?.value || plan?.destinations.some(origin => origin !== location.origin))) return undefined;
+  if (automatic && plan && (plan.password?.value || (!plan.password && plan.username?.value)
+    || plan.destinations.some(origin => origin !== location.origin))) return undefined;
   return plan;
 }
 

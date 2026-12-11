@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { browser } from 'wxt/browser';
-import { chooserChannel, chooserSizeMessage, type Choices } from '../../fill/protocol';
+import { chooserChannel, chooserSizeMessage, chooserTokenMessage, type Choices } from '../../fill/protocol';
 import { sessionStorageKey, type Reply } from '../../messages';
 import { errorMessage } from '../../ui/client';
 import { AccountMark, Icon } from '../../ui/action-row';
@@ -10,8 +10,10 @@ import { defaultPasswordOptions, PasswordRules } from '../../ui/password-rules';
 import '../../ui/styles.css';
 
 function Chooser() {
-  const token = location.hash.slice(1);
-  const keyboard = new URLSearchParams(location.search).has('keyboard');
+  const params = new URLSearchParams(location.search);
+  const keyboard = params.has('keyboard');
+  const explicit = keyboard || params.has('button');
+  const [token, setToken] = useState('');
   const [choices, setChoices] = useState<Choices>();
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(0);
@@ -22,7 +24,7 @@ function Chooser() {
   async function send(type: string, id?: string): Promise<Choices | null> {
     const result: Reply<Choices | null> | undefined = await browser.runtime.sendMessage({ channel: chooserChannel, type, token, id,
       ...(type === 'generate' && { options }) });
-    if (!result) throw new Error('请在登录字段重新打开 KeyPocket。');
+    if (!result) throw new Error('请在登录字段重新打开 KeyFold。');
     if (!result.ok) throw new Error(result.error);
     return result.data;
   }
@@ -35,6 +37,18 @@ function Chooser() {
   }
 
   useLayoutEffect(() => {
+    const initialize = (event: MessageEvent) => {
+      if (event.source !== window.parent || !event.origin.startsWith('https://')
+        || event.data?.type !== chooserTokenMessage || typeof event.data.token !== 'string' || event.data.token.length !== 36) return;
+      setToken(event.data.token);
+      window.removeEventListener('message', initialize);
+    };
+    window.addEventListener('message', initialize);
+    return () => window.removeEventListener('message', initialize);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!token) return;
     reload();
     const update = (changes: Record<string, unknown>, area: string) => {
       if (area === 'session' && sessionStorageKey in changes) {
@@ -44,11 +58,11 @@ function Chooser() {
     };
     browser.storage.onChanged.addListener(update);
     return () => browser.storage.onChanged.removeListener(update);
-  }, []);
+  }, [token]);
 
   useLayoutEffect(() => {
     if (!card.current || (!choices && !error)) return;
-    if (!keyboard && !error && choices && (choices.state === 'locked' || choices.use === 'login' && !choices.items.length)) {
+    if (!explicit && !error && choices && (choices.state === 'locked' || choices.use === 'login' && !choices.items.length)) {
       void send('close').catch((failure: unknown) => setError(errorMessage(failure)));
       return;
     }
@@ -58,7 +72,7 @@ function Chooser() {
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [choices, error, keyboard]);
+  }, [choices, error, explicit]);
   useEffect(() => {
     if (keyboard && choices) {
       const first = card.current?.querySelector<HTMLButtonElement>('#candidate-0, .primary') ?? card.current?.querySelector<HTMLButtonElement>('.quiet');
@@ -74,7 +88,7 @@ function Chooser() {
     finally { setBusy(false); }
   }
 
-  return <main ref={card} class="chooser-card" aria-label="KeyPocket 本站选项" onKeyDown={(event) => {
+  return <main ref={card} class="chooser-card" aria-label="KeyFold 本站选项" onKeyDown={(event) => {
     if (!event.isTrusted) return;
     if (event.key === 'Escape') { event.preventDefault(); void act('close'); }
     const list = choices?.items;
@@ -107,6 +121,9 @@ function Chooser() {
         <span class="account-text"><strong>{entry.username || entry.title}</strong>{entry.username && entry.title !== entry.username && <small>{entry.title}</small>}</span>
         <Icon name="fill" />
       </button>)}</div>}
+      {explicit && <button type="button" class="quiet" disabled={busy} onClick={event => { if (event.isTrusted) void act('add'); }}>
+        <Icon name="plus" />添加登录
+      </button>}
     </>}
     </div>
   </main>;

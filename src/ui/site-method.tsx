@@ -59,15 +59,15 @@ export function SiteMethodControl({ origin }: { origin?: string }) {
   if (draft) return <form class="stack" autoComplete="off" onSubmit={e => { e.preventDefault(); void save({ tag: draft }); }}>
     <TagFields tag={draft} onChange={setDraft} />
     {state.upgrade && <small class="muted">{methodUpgradeNotice}</small>}
-    {feedback}<div class="cluster"><button class="primary" disabled={busy}>保存标签</button>
+    {feedback}<div class="cluster"><button class="primary" disabled={busy}>保存登录方式</button>
       <button type="button" class="quiet" onClick={() => setDraft(undefined)}>取消</button></div></form>;
   return <div class="site-method-row">
     <span class="small">{state.tag ? [state.tag.method, state.tag.remark].filter(Boolean).join(' · ') : '登录方式'}</span>
-    {removing ? <div class="cluster"><span>移除本站标签？</span>
+    {removing ? <div class="cluster"><span>移除本站登录方式？</span>
       <button class="button danger" disabled={busy} onClick={() => void save({ tag: null })}>确认移除</button>
       <button class="quiet" onClick={() => setRemoving(false)}>取消</button></div>
     : <div class="cluster"><button class="quiet" onClick={() => { setError(''); setDraft(state.tag ?? { method: '', remark: '' }); }}>
-        {state.tag ? '修改标签' : '补记登录方式'}</button>
-      {state.tag && <button class="quiet" onClick={() => setRemoving(true)}>移除标签</button>}</div>}
+        {state.tag ? '修改登录方式' : '记录登录方式'}</button>
+      {state.tag && <button class="quiet" onClick={() => setRemoving(true)}>移除登录方式</button>}</div>}
     {feedback}</div>;
 }

@@ -79,14 +79,16 @@ export async function unwrapVaultKey(header: VaultHeader, password: string): Pro
 
 export async function sealCatalog(header: VaultHeader, key: CryptoKey, catalog: Catalog): Promise<VaultState> {
   if ((catalog.methods?.reduce((count, row) => count + ('origin' in row ? row.trash?.length ?? 0 : 0), 0) ?? 0) > maxEntries) {
-    throw new VaultError('回收站登录标签已达数量上限，请先清理。');
+    throw new VaultError('回收站登录方式已达数量上限，请先清理。');
   }
   const revision = crypto.randomUUID();
   // A v1 reader rejects a missing items list before it can write back and lose login methods.
   const { items, ...rest } = catalog;
   const libraryVersion = items.some(row => row.favorite || row.trashedAt)
     || catalog.methods?.some(row => 'tag' in row && (row.favorite || row.trash?.length));
-  const wire = libraryVersion ? { ...rest, version: 3, entries: items, methods: rest.methods ?? [] }
+  // Older builds must refuse a catalog whose URL restrictions they cannot enforce.
+  const uriVersion = items.some(row => row.kind === 'login' && row.uriRules?.length);
+  const wire = libraryVersion || uriVersion ? { ...rest, version: uriVersion ? 4 : 3, entries: items, methods: rest.methods ?? [] }
     : catalog.methods?.length ? { ...rest, version: 2, entries: items } : catalog;
   const ciphertext = await seal(key, encoder.encode(JSON.stringify(wire)), aad(header.id, 'catalog', revision));
   return { header, revision, catalog: ciphertext };

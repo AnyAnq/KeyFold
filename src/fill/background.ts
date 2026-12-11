@@ -4,18 +4,22 @@ import { loadSnapshot } from '../vault/db';
 import { httpsOrigin, id, object, string, VaultError, type EntrySummary, type Sealed } from '../vault/model';
 import { assertLive, isSessionLive, touchSession } from '../vault/session';
 import { openVault, save, status, tryOpenVault } from '../vault/service';
-import { disabledSitesKey, fillStepKey, fillUsageKey, generatedKey, generatePassword, hostPattern, pageChannel, reminderBlocksPrefix, submittedKey, type Choices, type GeneratedDraft, type PageTarget, type SubmissionDraft } from './protocol';
+import { disabledSitesKey, fillStepKey, fillUsageKey, generatedKey, generatePassword, hostPattern, pageChannel, reminderBlocksPrefix, submittedKey, type Choices, type ChooserMode, type FillPreferences, type GeneratedDraft, type PageTarget, type SubmissionDraft } from './protocol';
+import { matchesLoginUrl } from './uri-match';
 
 type Sender = Browser.runtime.MessageSender;
 type Login = Extract<EntrySummary, { kind: 'login' }>;
 interface TargetContext { tabId: number; documentId: string; origin: string }
-interface Intent extends TargetContext { target: PageTarget; expiresAt: number }
+type FrameLocation = { documentId: string; url: string };
+interface FillContext extends TargetContext { chain: FrameLocation[]; crossOrigin: boolean }
+interface Intent extends FillContext { target: PageTarget; expiresAt: number }
 interface Step { id: string; origin: string; until: number }
 
 const script = '/login-form.js';
 const registrationId = 'keypocket-field-chooser';
 const intentsKey = 'keypocket-fill-intents';
 const autoFillSetting = 'keypocket-auto-fill';
+const chooserModeSetting = 'keypocket-chooser-mode';
 const reminderSetting = 'keypocket-save-reminders';
 
 interface Submission {
@@ -33,19 +37,43 @@ interface Submission {
 
 async function currentTab() {
   const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
-  const origin = tab?.url && httpsOrigin(tab.url);
-  return origin && tab?.id !== undefined ? { tabId: tab.id, origin } : undefined;
+  const url = tab?.url;
+  const origin = url && httpsOrigin(url);
+  return origin && url && tab?.id !== undefined ? { tabId: tab.id, origin, url } : undefined;
 }
 
-async function isCurrent(context: { tabId: number; origin: string }) {
+async function frameContext(active: NonNullable<Awaited<ReturnType<typeof currentTab>>>, documentId: string, frames?: Browser.webNavigation.GetAllFrameResultDetails[]): Promise<FillContext | undefined> {
+  const rows = frames ?? await browser.webNavigation.getAllFrames({ tabId: active.tabId }).catch(() => null);
+  if (!rows) return undefined;
+  const documents = new Map(rows.map(frame => [frame.documentId, frame]));
+  let frame = documents.get(documentId);
+  const origin = frame && httpsOrigin(frame.url);
+  if (!origin) return undefined;
+  const chain: FrameLocation[] = [];
+  while (frame && frame.documentLifecycle === 'active' && !frame.errorOccurred && httpsOrigin(frame.url) && chain.length < rows.length) {
+    chain.push({ documentId: frame.documentId, url: frame.url });
+    if (frame.frameId === 0) {
+      if (frame.url !== active.url) return undefined;
+      return { tabId: active.tabId, documentId, origin, chain, crossOrigin: chain.some(row => httpsOrigin(row.url) !== origin) };
+    }
+    frame = frame.parentDocumentId ? documents.get(frame.parentDocumentId) : undefined;
+  }
+}
+
+async function isCurrent({ tabId, origin, chain }: { tabId: number; origin: string; chain?: FrameLocation[] }) {
   const active = await currentTab();
-  return context.tabId === active?.tabId && context.origin === active.origin;
+  if (tabId !== active?.tabId) return false;
+  if (!chain) return origin === active.origin;
+  const current = await frameContext(active, chain[0]!.documentId);
+  return current?.chain.length === chain.length && current.chain.every((row, index) => row.documentId === chain[index]!.documentId && row.url === chain[index]!.url);
 }
 
-function fromPage(sender: Sender): TargetContext | undefined {
+function fromPage(sender: Sender, allowCross: boolean): TargetContext | undefined {
   const origin = sender.url && httpsOrigin(sender.url);
-  if (!origin || origin !== sender.origin || origin !== httpsOrigin(sender.tab?.url ?? '') || sender.tab?.id === undefined || !sender.documentId
+  const tabOrigin = httpsOrigin(sender.tab?.url ?? '');
+  if (!origin || !tabOrigin || origin !== sender.origin || sender.tab?.id === undefined || !sender.documentId
     || sender.documentLifecycle && sender.documentLifecycle !== 'active') return undefined;
+  if (origin !== tabOrigin && (!allowCross || !sender.frameId)) return undefined;
   return { origin, tabId: sender.tab.id, documentId: sender.documentId };
 }
 
@@ -74,7 +102,26 @@ export async function autoFillEnabled(): Promise<boolean> {
 export async function setAutoFill(value: unknown): Promise<boolean> {
   if (typeof value !== 'boolean') throw new VaultError('自动填充设置无效。');
   await browser.storage.local.set({ [autoFillSetting]: value });
+  await refreshFillPages();
   return value;
+}
+
+async function refreshFillPages() {
+  for (const tab of await browser.tabs.query({ url: 'https://*/*' })) {
+    if (tab.id !== undefined) void browser.tabs.sendMessage(tab.id, { channel: pageChannel, type: 'settings' }).catch(() => undefined);
+  }
+}
+
+export async function chooserMode(): Promise<ChooserMode> {
+  const mode = (await browser.storage.local.get(chooserModeSetting))[chooserModeSetting];
+  return mode === 'button' || mode === 'off' ? mode : 'focus';
+}
+
+export async function setChooserMode(mode: unknown): Promise<ChooserMode> {
+  if (mode !== 'focus' && mode !== 'button' && mode !== 'off') throw new VaultError('网页候选设置无效。');
+  await browser.storage.local.set({ [chooserModeSetting]: mode });
+  await refreshFillPages();
+  return mode;
 }
 
 export async function removeLegacyRegistration(): Promise<void> {
@@ -89,7 +136,7 @@ async function inject(tabId: number) {
   } catch {
     try {
       return await browser.scripting.executeScript({ target: { tabId }, files: [script] });
-    } catch { throw new VaultError('无法访问当前页面。请从该网站的工具栏打开 KeyPocket。'); }
+    } catch { throw new VaultError('无法访问当前页面。请从该网站的工具栏打开 KeyFold。'); }
   }
 }
 
@@ -107,17 +154,13 @@ export async function updateSite(value: unknown, activeValue: unknown): Promise<
   if (!activeValue) next.push(active.origin);
   await browser.storage.local.set({ [disabledSitesKey]: next });
   if (activeValue) await inject(active.tabId);
-  for (const tab of await browser.tabs.query({ url: hostPattern(active.origin) })) {
-    if (tab.id !== undefined) void browser.tabs.sendMessage(tab.id, {
-      channel: pageChannel, type: 'settings', origin: active.origin, enabled: activeValue,
-    }).catch(() => undefined);
-  }
+  await refreshFillPages();
   return activeValue;
 }
 
 async function readIntents(): Promise<Record<string, Intent>> {
   const values = (await browser.storage.session.get(intentsKey))[intentsKey] ?? {};
-  return Object.fromEntries(Object.entries(values as Record<string, Intent>).filter(([, intent]) => intent.expiresAt > Date.now()));
+  return Object.fromEntries(Object.entries(values as Record<string, Intent>).filter(([, intent]) => intent.chain?.length && intent.expiresAt > Date.now()));
 }
 
 function sendPage<T>(target: TargetContext, type: string, data: object = {}): Promise<T | undefined> {
@@ -125,8 +168,15 @@ function sendPage<T>(target: TargetContext, type: string, data: object = {}): Pr
 }
 
 export async function pageMessage(type: unknown, target: unknown, sender: Sender) {
-  const context = fromPage(sender);
+  const context = fromPage(sender, type === 'auto-fill' || type === 'arm' || type === 'preferences');
   if (!context) return false;
+  if (type === 'preferences') {
+    const tabOrigin = httpsOrigin(sender.tab?.url ?? '')!;
+    const [allowed, automatic, chooser] = await Promise.all([
+      enabled(context.origin), autoFillEnabled(), chooserMode(),
+    ]);
+    return { enabled: allowed && (tabOrigin === context.origin || await enabled(tabOrigin)), automatic, chooser } satisfies FillPreferences;
+  }
   if (type === 'restore-save-card' && sender.frameId === 0) {
     await showSubmission(context.tabId, context.documentId);
     return;
@@ -148,42 +198,55 @@ export async function pageMessage(type: unknown, target: unknown, sender: Sender
     return true;
   }
   if (type === 'login-enter-released') return true;
-  if (type === 'auto-fill') {
-    if (sender.frameId !== 0 || !await autoFillEnabled() || !await enabled(context.origin)) return false;
-    const fields = pageTarget(target);
-    if (fields.use !== 'login' || fields.destinations.some(origin => origin !== context.origin)) return false;
-    return apply({ ...context, target: fields, expiresAt: Date.now() + 15_000 });
-  }
-  if (type !== 'arm') return false;
+  if (type !== 'arm' && type !== 'auto-fill') return false;
   const fields = pageTarget(target);
-  const [allowed, visible, intents] = await Promise.all([enabled(context.origin), isCurrent(context), readIntents()]);
-  if (!allowed || !visible) return false;
+  const active = await currentTab();
+  if (active?.tabId !== context.tabId) return false;
+  const frame = await frameContext(active, context.documentId);
+  if (!frame || frame.chain[0]?.url !== sender.url || frame.origin !== context.origin || !await frameEnabled(frame)) return false;
+  if (frame.crossOrigin && (fields.use !== 'login' || !fields.username || !fields.password
+    || fields.destinations.some(origin => origin !== frame.origin))) return false;
+  if (type === 'auto-fill') {
+    if (!await autoFillEnabled() || fields.use !== 'login' || fields.destinations.some(origin => origin !== frame.origin)) return false;
+    return apply({ ...frame, target: fields, expiresAt: Date.now() + 15_000 });
+  }
+  if (await chooserMode() === 'off') return false;
+  const intents = await readIntents();
   for (const [key, intent] of Object.entries(intents)) {
     if (intent.tabId === context.tabId) delete intents[key];
   }
   const token = crypto.randomUUID();
-  await browser.storage.session.set({ [intentsKey]: { ...intents, [token]: { ...context, target: fields, expiresAt: Date.now() + 90_000 } } });
+  await browser.storage.session.set({ [intentsKey]: { ...intents, [token]: { ...frame, target: fields, expiresAt: Date.now() + 90_000 } } });
   return token;
 }
 
-function canFill(item: EntrySummary, { origin, target }: Intent): item is Login {
-  return !item.trashedAt && item.kind === 'login' && item.origins.includes(origin) && target.destinations.every((destination) => item.origins.includes(destination));
+async function frameEnabled(context: FillContext) {
+  const origins = new Set(context.chain.map(row => new URL(row.url).origin));
+  return (await Promise.all([...origins].map(enabled))).every(Boolean);
+}
+
+function canFill(item: EntrySummary, { origin, chain, target }: Intent): item is Login {
+  return !item.trashedAt && item.kind === 'login' && chain.every(row => matchesLoginUrl(item, row.url))
+    && target.destinations.every(destination => destination === origin || matchesLoginUrl(item, destination));
 }
 
 async function apply(intent: Intent, entryId?: string): Promise<null> {
   const automatic = entryId === undefined;
+  const { token } = intent.target;
   if (intent.target.use !== 'login' || intent.expiresAt <= Date.now() || !await isCurrent(intent)
-    || !await sendPage<boolean>(intent, 'check', { token: intent.target.token })) throw new VaultError('页面或字段已变化，请重新选择。');
+    || (!automatic && !await sendPage<boolean>(intent, 'check', { token }))) throw new VaultError('页面或字段已变化，请重新选择。');
   const vault = automatic ? await tryOpenVault() : await openVault();
   if (!vault) return null;
   const matches = vault.catalog.items.filter((item): item is Login => (automatic || item.id === entryId) && canFill(item, intent));
   const [entry] = matches;
   if (!entry || matches.length !== 1) {
     if (automatic) return null;
+    if (intent.crossOrigin) throw new VaultError(`该记录未获准填充登录框 ${intent.origin}。请核对记录中的填充授权。`);
     throw new VaultError('该账号未获准用于当前网站或表单。');
   }
   const fields: { username?: string; password?: string } = {};
   if (intent.target.username) fields.username = entry.username;
+  if (automatic && !await sendPage<boolean>(intent, 'check', { token, username: fields.username })) return null;
   if (intent.target.password) {
     const encrypted = vault.snapshot.entries.find(({ id }) => id === entry.id);
     if (!encrypted) throw new VaultError('条目密文无法读取。');
@@ -192,7 +255,7 @@ async function apply(intent: Intent, entryId?: string): Promise<null> {
   assertLive(vault.session);
   if (!await isCurrent(intent)) throw new VaultError('已经切换网站或标签页。');
   assertLive(vault.session);
-  const result = await sendPage<{ applied: boolean }>(intent, 'apply', { token: intent.target.token, ...fields });
+  const result = await sendPage<{ applied: boolean }>(intent, 'apply', { token, ...fields });
   if (!result?.applied) throw new VaultError('未找到仍可填充的字段，请重新选择。');
   if (automatic) return null;
   if (isSessionLive(vault.session)) await touchSession(vault.session);
@@ -216,16 +279,26 @@ export async function fillCurrent(value: unknown): Promise<null> {
   const active = await currentTab();
   if (!active) throw new VaultError('请在要填充的 HTTPS 网站上打开工具栏。');
   const injected = await inject(active.tabId);
+  const frames = await browser.webNavigation.getAllFrames({ tabId: active.tabId }).catch(() => null);
+  if (!frames) throw new VaultError('页面已变化，请重新打开工具栏。');
   const candidates: Intent[] = [];
-  for (const frame of injected) {
-    if (!frame.documentId) continue;
-    const context = { ...active, documentId: frame.documentId };
+  for (const { documentId } of injected) {
+    if (!documentId) continue;
+    const context = await frameContext(active, documentId, frames);
+    if (!context) continue;
     const found = await sendPage<PageTarget>(context, 'inspect');
-    if (found) candidates.push({ ...context, target: pageTarget(found), expiresAt: Date.now() + 15_000 });
+    if (!found) continue;
+    const target = pageTarget(found);
+    if (context.crossOrigin && (!target.username || !target.password || target.destinations.some(destination => destination !== context.origin))) continue;
+    candidates.push({ ...context, target, expiresAt: Date.now() + 15_000 });
   }
-  if (candidates.length !== 1) throw new VaultError('无法确定唯一的登录表单。请点选要填充的登录字段。');
-  const [intent] = candidates;
-  return apply(intent!, entryId);
+  if (candidates.length === 1) return apply(candidates[0]!, entryId);
+  if (candidates.length > 1) {
+    const entry = (await openVault()).catalog.items.find(item => item.id === entryId);
+    const allowed = entry && candidates.filter(intent => canFill(entry, intent));
+    if (allowed && allowed.length === 1) return apply(allowed[0]!, entryId);
+  }
+  throw new VaultError('无法确定唯一的登录表单。请点选要填充的登录字段。');
 }
 
 async function choices(intent: Intent): Promise<Choices> {
@@ -244,10 +317,10 @@ export async function chooserMessage(type: unknown, value: unknown, entry: unkno
   const token = id(value);
   const intents = await readIntents();
   const intent = intents[token];
-  if (!intent || sender.tab?.id !== intent.tabId || httpsOrigin(sender.tab.url ?? '') !== intent.origin) {
+  if (!intent || sender.tab?.id !== intent.tabId || sender.documentLifecycle !== 'active') {
     throw new VaultError('登录页面已变化，请在原字段重新打开。');
   }
-  const [visible, allowed, valid] = await Promise.all([isCurrent(intent), enabled(intent.origin), type === 'close' || sendPage<boolean>(intent, 'check', { token: intent.target.token })]);
+  const [visible, allowed, valid] = await Promise.all([isCurrent(intent), frameEnabled(intent), type === 'close' || sendPage<boolean>(intent, 'check', { token: intent.target.token })]);
   if (!visible || !allowed || !valid) throw new VaultError('登录页面或字段已变化，请重新打开。');
   if (type === 'choices') return choices(intent);
   if (type === 'unlock') {
@@ -264,6 +337,16 @@ export async function chooserMessage(type: unknown, value: unknown, entry: unkno
     return null;
   }
   if (type === 'apply') return apply(intent, id(entry));
+  if (type === 'add' && intent.target.use === 'login') {
+    await openVault();
+    await sendPage(intent, 'close', { token: intent.target.token });
+    const editor = new URL(browser.runtime.getURL('/options.html'));
+    const origins = new Set(intent.chain.toReversed().map(row => new URL(row.url).origin));
+    for (const origin of origins) editor.searchParams.append('newLogin', origin);
+    editor.hash = 'manage';
+    await browser.tabs.create({ url: editor.href });
+    return null;
+  }
   if (type !== 'generate' || intent.target.use !== 'generate' || intent.target.destinations.some((origin) => origin !== intent.origin)) throw new VaultError('无法为当前表单生成密码。');
   const vault = await openVault();
   if (!await isCurrent(intent)) throw new VaultError('已经切换网站或标签页。');

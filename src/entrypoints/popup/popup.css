@@ -27,8 +27,8 @@ body.popup:not(.popup-in-tab) { min-width: 100vw; min-height: 100dvh; }
 .access-form > .primary { margin-top: 3px; }
 .access-form .stack { gap: 10px; }
 
-.popup-nav { display: flex; flex: none; align-items: stretch; gap: 3px; padding: 6px 10px; border-top: 1px solid var(--edge); background: var(--surface); }
-.popup-nav button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 36px; padding: 4px 3px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 13px; }
+.popup-nav { display: flex; flex: none; align-items: stretch; gap: 3px; padding: 6px 10px; border-top: 1px solid var(--edge); background: var(--canvas); }
+.popup-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 46px; padding: 4px 3px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 13px; }
 .popup-nav .glyph { width: 17px; height: 17px; }
 .popup-nav button:hover { background: var(--tint); color: var(--ink); }
 .popup-nav button[aria-current="page"] { background: var(--selected); color: var(--selection-ink); font-weight: 680; }
@@ -87,3 +87,9 @@ body.popup:not(.popup-in-tab) { min-width: 100vw; min-height: 100dvh; }
 }
 .site-method-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px; }
 .site-method-row > span { overflow-wrap:anywhere; }
+
+.popup-content:has(> .vault-pane:not([hidden]) .records-layout) { display: flex; flex-direction: column; }
+.vault-pane:has(.records-layout) { flex: 1; min-height: 0; }
+.popup-content .workspace-group { display: grid; gap: 6px; }
+.popup-content .workspace-group > h2 { font-size: 13px; color: var(--muted); }
+.workspace-subpage > .back { justify-self: start; }

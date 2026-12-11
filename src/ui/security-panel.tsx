@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { browser } from 'wxt/browser';
-import { reminderBlocksPrefix } from '../fill/protocol';
+import { reminderBlocksPrefix, type ChooserMode } from '../fill/protocol';
 import { vaultIdleMinutes, type LockPolicy, type VaultStatus } from '../messages';
 import { errorMessage, request } from './client';
 import { SiteMethodControl } from './site-method';
@@ -97,15 +97,38 @@ function ChangePassword({ pinOnly, onStatus, onVaultChanged }: SecurityProps) {
   </form>;
 }
 
+export function lockPolicyLabel(policy: LockPolicy) {
+  if (policy.mode === 'idle') return `空闲 ${policy.minutes} 分钟后锁定`;
+  return policy.mode === 'daily' ? '每天首次使用时解锁' : '仅手动锁定';
+}
+
 export function SecurityPanel(props: SecurityProps) {
   const [tool, setTool] = useState<'password' | 'pin' | 'lock'>();
+  if (tool) return <section class="stack">
+    <button class="quiet back" type="button" onClick={() => setTool(undefined)}><Icon name="back" />返回解锁与安全</button>
+    {tool === 'lock' && <LockSettings lockPolicy={props.lockPolicy} onStatus={props.onStatus} />}
+    {tool === 'password' && <ChangePassword {...props} />}
+    {tool === 'pin' && <PinAccess pinOnly={props.pinOnly} onOpen={props.onStatus} />}
+  </section>;
+  return <section class="stack"><h1>解锁与安全</h1><div class="action-list">
+    <ActionRow icon="clock" title="自动锁定" detail={lockPolicyLabel(props.lockPolicy)} onClick={() => setTool('lock')} />
+    <ActionRow icon="lock" title={props.pinOnly ? '设置主密码' : '更换主密码'} detail="用于解锁密码库和在新设备恢复" onClick={() => setTool('password')} />
+    <ActionRow icon="pin" title="本机 PIN" detail="管理此浏览器的 6 位解锁码" onClick={() => setTool('pin')} />
+  </div>
+  </section>;
+}
+
+export function ReminderSettings() {
   const [autoFill, setAutoFill] = useState<boolean>();
   const [autoFillBusy, setAutoFillBusy] = useState(false);
+  const [chooser, setChooser] = useState<ChooserMode>();
+  const [chooserBusy, setChooserBusy] = useState(false);
   const [reminders, setReminders] = useState<boolean>();
   const [blocked, setBlocked] = useState<string[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
     void request('auto-fill-enabled').then(setAutoFill, failure => setError(errorMessage(failure)));
+    void request('chooser-mode').then(setChooser, failure => setError(errorMessage(failure)));
     void request('save-reminders').then(setReminders, failure => setError(errorMessage(failure)));
   }, []);
   useEffect(() => {
@@ -125,27 +148,30 @@ export function SecurityPanel(props: SecurityProps) {
     catch (failure) { setAutoFill(!enabled); setError(errorMessage(failure)); }
     finally { setAutoFillBusy(false); }
   }
+  async function changeChooser(mode: ChooserMode) {
+    setChooserBusy(true);
+    setError('');
+    try { setChooser(await request('set-chooser-mode', { mode })); }
+    catch (failure) { setError(errorMessage(failure)); }
+    finally { setChooserBusy(false); }
+  }
   async function changeReminders(enabled: boolean) {
     setReminders(undefined);
     setError('');
     try { setReminders(await request('set-save-reminders', { enabled })); }
     catch (failure) { setReminders(!enabled); setError(errorMessage(failure)); }
   }
-  if (tool) return <section class="stack">
-    <button class="quiet back" type="button" onClick={() => setTool(undefined)}><Icon name="back" />返回安全</button>
-    {tool === 'lock' && <LockSettings lockPolicy={props.lockPolicy} onStatus={props.onStatus} />}
-    {tool === 'password' && <ChangePassword {...props} />}
-    {tool === 'pin' && <PinAccess pinOnly={props.pinOnly} onOpen={props.onStatus} />}
-  </section>;
-  return <section class="stack"><h1>安全</h1><div class="action-list">
-    <ActionRow icon="clock" title="自动锁定" detail={props.lockPolicy.mode === 'idle' ? `空闲 ${props.lockPolicy.minutes} 分钟后锁定` : props.lockPolicy.mode === 'daily' ? '每天首次使用时解锁' : '仅手动锁定'} onClick={() => setTool('lock')} />
-    <ActionRow icon="lock" title={props.pinOnly ? '设置主密码' : '更换主密码'} detail="用于解锁密码库和在新设备恢复" onClick={() => setTool('password')} />
-    <ActionRow icon="pin" title="本机 PIN" detail="管理此浏览器的 6 位解锁码" onClick={() => setTool('pin')} />
-  </div>
+  return <section class="stack"><h1>自动填充与提醒</h1>
     <label class="check"><input type="checkbox" aria-label="打开网页时自动填充" checked={autoFill === true} disabled={autoFill === undefined || autoFillBusy}
       onChange={event => void changeAutoFill(event.currentTarget.checked)} />
       <span><strong>打开网页时自动填充</strong><br /><small class="muted">密码库已解锁且网站只匹配一个账号时填入登录字段。</small></span>
     </label>
+    <label>网页填充候选<select value={chooser ?? 'focus'} disabled={!chooser || chooserBusy}
+      onChange={event => void changeChooser(event.currentTarget.value as ChooserMode)}>
+      <option value="focus">聚焦登录字段时显示</option>
+      <option value="button">点击字段旁的 KeyFold 图标时显示</option>
+      <option value="off">关闭网页候选</option>
+    </select></label>
     <label class="check"><input type="checkbox" aria-label="登录后提醒保存密码" checked={reminders === true} disabled={reminders === undefined}
       onChange={event => void changeReminders(event.currentTarget.checked)} />
       <span><strong>登录后提醒保存密码</strong><br /><small class="muted">解锁后，提交 HTTPS 登录表单时提醒保存新账号或更新密码。</small></span>
